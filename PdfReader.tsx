@@ -22,6 +22,7 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/lega
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { centerline, cite, colorName, Define, exportNotes, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconContents, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, saveInk, SelectionBar, laterSaver, settingBool, settingEnum, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type ReaderHost, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
 import './pdf.css'
+import { pdfKey } from './pdfKeys'
 
 // WittyPDF: the PDF reader, for papers, textbooks and scans: pages drawn by pdf.js
 // (loaded only when a PDF is opened) with selectable text, zoom, one or two
@@ -574,12 +575,16 @@ export default function PdfReader() {
       return
     }
     if (!sc) return
-    if (e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); sc.scrollBy({ top: sc.clientHeight * 0.9 }) }
-    else if (e.key === 'PageUp') { e.preventDefault(); sc.scrollBy({ top: -sc.clientHeight * 0.9 }) }
-    else if (e.key === 'ArrowRight' && p.zoom !== 'width') { e.preventDefault(); goTo(current + cols) }
-    else if (e.key === 'ArrowLeft' && p.zoom !== 'width') { e.preventDefault(); goTo(current - cols) }
-    else if (e.key === 'Home') goTo(0)
-    else if (e.key === 'End') goTo(n - 1)
+    const overlay = !!(panel || sel || edit || define)
+    const move = pdfKey(e.key, overlay, p.zoom === 'width')
+    if (move) e.preventDefault()
+    if (move === 'down') sc.scrollBy({ top: sc.clientHeight * 0.9 })
+    else if (move === 'up') sc.scrollBy({ top: -sc.clientHeight * 0.9 })
+    else if (move === 'next') goTo(current + cols)
+    else if (move === 'prev') goTo(current - cols)
+    else if (move === 'first') goTo(0)
+    else if (move === 'last') goTo(n - 1)
+    else if (overlay) return
     else if (e.key === '+' || e.key === '=') zoomBy(1)
     else if (e.key === '-') zoomBy(-1)
     else if (e.key === 'b') toggleBookmark()

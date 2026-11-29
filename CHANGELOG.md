@@ -3,6 +3,15 @@
 What changed in WittyPDF, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## Unreleased (0.9 line)
+
+- **An open panel keeps its keys** (#24): with the contents, search, notes, a definition or a selection's menu open, the arrows, space and page keys no longer move the pages behind it, so a TV remote can move through the panel.
+- **A TV remote's Channel up and down turn pages** (#24).
+
+## Developer notes for the 0.9 line
+
+- `pdfKeys.ts` says which key moves the pages, and none while a panel is open; tested in `pdfKeys.test.mjs`, now part of `npm test` (with `--experimental-strip-types` for Node 22).
+
 ## 0.4.5
 
 - **Fixed:** apps that check WittyPDF's types (WittyReader) build again with pdf.js 6.5.438. The reader no longer passes pdf.js an option it dropped; fonts still never run as code.
