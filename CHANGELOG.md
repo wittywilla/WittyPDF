@@ -3,12 +3,18 @@
 What changed in WittyPDF, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
-## Unreleased (0.9 line)
+## 0.5.0
+
+### What's new
+
+- **Made for WittyMediaServer 0.9.** Module API 6, built with WittyModule 0.6.0, for servers 0.9.0-alpha to 0.9.x. Servers 0.8.x keep the 0.4.x line.
+
+### Changed and fixed
 
 - **An open panel keeps its keys** (#24): with the contents, search, notes, a definition or a selection's menu open, the arrows, space and page keys no longer move the pages behind it, so a TV remote can move through the panel.
 - **A TV remote's Channel up and down turn pages** (#24).
 
-## Developer notes for the 0.9 line
+### Developer notes
 
 - `pdfKeys.ts` says which key moves the pages, and none while a panel is open; tested in `pdfKeys.test.mjs`, now part of `npm test` (with `--experimental-strip-types` for Node 22).
 
@@ -41,7 +47,6 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 ## 0.4.1
 
 - The first release on module API 5. The tag v0.4.0 was made before these build changes and was never published.
-
 
 - Built on WittyModule 0.5.4 and module API 5: its workflows and SDUI kit are WittyModule 0.5.4's.
 - **WittyPDF 0.4.0: module API 5.** `integration.json` claims the `pdf` format with the readers hook (`web.readers`), and the bundle exports `register(host)`, which hands the app the reader for it (`{ readers: { pdf: … } }`). The app finds a reader by what the modules in use claim, loading WittyInk first; it no longer keeps a map of formats to readers of its own. The default export stays, for apps that embed the reader (WittyReader).
