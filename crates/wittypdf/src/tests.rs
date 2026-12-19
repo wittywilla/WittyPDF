@@ -118,7 +118,8 @@ struct TestApp {
 impl TestApp {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let server = Arc::new(Server { books: [10, 11].into_iter().collect(), mine: Mutex::default(), ink_on: true, ink: Mutex::default() });
+        let server =
+            Arc::new(Server { books: [10, 11].into_iter().collect(), mine: Mutex::default(), ink_on: true, ink: Mutex::default() });
         Self { state: State::new(Some(dir.path().join("data"))), server, _dir: dir }
     }
 
@@ -421,7 +422,11 @@ async fn settings_are_one_store_for_the_page_and_the_reader() {
         (&json!("width"), &json!(false), &json!("normal")),
         "defaults come from the server"
     );
-    assert_eq!(v.as_object().unwrap().keys().filter(|k| !witty_ink::is_ink_key(k)).count(), 3, "the page's three, and the study tools' eight from WittyInk");
+    assert_eq!(
+        v.as_object().unwrap().keys().filter(|k| !witty_ink::is_ink_key(k)).count(),
+        3,
+        "the page's three, and the study tools' eight from WittyInk"
+    );
 
     // The reader sets a choice of the page and one of its own.
     let (s, v) = t
