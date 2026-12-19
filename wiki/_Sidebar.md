@@ -7,7 +7,6 @@ Guide
 - [Performance and security](Performance-and-security)
 
 For developers
-- [Embedding](Embedding)
 
 Related
 - [WittyInk: notes and handwriting](https://github.com/wittywilla/WittyInk/wiki)

@@ -1,28 +1,25 @@
 {
   "name": "@wittywilla/wittypdf",
-  "version": "0.5.0",
-  "description": "A PDF reader for papers and textbooks: selectable text, zoom, outline, thumbnails, search, highlights, notes and handwriting with pen pressure.",
+  "version": "0.6.0-alpha",
+  "description": "A PDF reader for papers and textbooks: selectable text, zoom, outline, thumbnails, search, highlights, notes and handwriting with pen pressure. The reader view of module API 7.",
   "license": "AGPL-3.0-or-later",
   "author": "WittyWilla (https://github.com/wittywilla)",
   "type": "module",
-  "main": "./index.ts",
-  "exports": {
-    ".": "./index.ts",
-    "./*.css": "./*.css"
-  },
   "scripts": {
-    "build:bundle": "node ${WITTYMODULE:-../WittyModule}/kit/web/build-bundle.mjs .",
-    "test": "node sdui/kit/write-sdui.mjs --check sdui.json && node --experimental-strip-types --test scripts/test-web.mjs pdfKeys.test.mjs"
+    "build": "node scripts/build.mjs",
+    "pretest": "npm run build",
+    "test": "node --experimental-strip-types --test scripts/test-web.mjs web/app/pdfKeys.test.mjs web/app/prefs.test.mjs web/app/speech.test.mjs",
+    "browser": "node scripts/browser.mjs"
   },
   "repository": "github:wittywilla/WittyPDF",
-  "peerDependencies": {
-    "react": ">=18"
-  },
   "dependencies": {
-    "@wittywilla/wittyink": "github:wittywilla/WittyInk#v0.5.0",
-    "pdfjs-dist": "6.5.438"
+    "@wittywilla/wittyink": "github:wittywilla/WittyInk#8b5da944cd25ac7c0ba7ad0c0820423a804d4a1e",
+    "pdfjs-dist": "6.5.438",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "vite": "^8.3.8"
-  }
+    "esbuild": "^0.28.2"
+  },
+  "private": true
 }
