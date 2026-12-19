@@ -136,6 +136,17 @@ try {
   }
   const hostLog = () => run('JSON.stringify(window.__log)')
   const ui = (js) => run(js, view)
+  // Real input, for what a script-made event can't do: the frame refuses focus that no person asked for.
+  const realClick = async (selector) => {
+    const r = JSON.parse(await ui(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 }) })()`))
+    const f = JSON.parse(await run("(() => { const r = document.getElementById('v').getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y }) })()"))
+    const at = { x: f.x + r.x, y: f.y + r.y }
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at }, sessionId)
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }, sessionId)
+  }
+  const press = async (key, code) => {
+    for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: { ArrowDown: 40, ArrowUp: 38 }[key] }, sessionId)
+  }
   const click = (label) => ui(`document.querySelector('[aria-label=${JSON.stringify(label)}]').click()`)
 
   // The document opens: three pages, drawn with real pixels, with their text selectable.
@@ -211,8 +222,9 @@ try {
   await until('the panel closes and the third page shows', async () => (await here()) === '3' && !(await ui("!!document.querySelector('.pdf-outline')")))
   await click('Contents and pages')
   await until('the part the reader is in is marked', async () => (await ui("document.querySelector('.pdf-outline [aria-current=location]')?.textContent")) === 'Chapter two')
-  await ui(`(() => { const b = document.querySelector('.pdf-outline .rd-list-item'); b.focus(); b.parentElement.parentElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })()`)
-  await until('the arrow keys move between entries', async () => (await ui('document.activeElement?.textContent')) !== 'Chapter one')
+  await realClick('.pdf-ol-toggle')
+  await press('ArrowDown', 'ArrowDown')
+  await until('the arrow keys move between entries', async () => (await ui('document.activeElement?.textContent')) === 'Chapter one')
   await ui("document.querySelector('button[aria-label=\"Contents and pages\"]').click()")
 
   // The thumbnail strip: every page, drawn, the current one marked, a click goes there, the arrows move between them.
@@ -222,7 +234,8 @@ try {
   assert.equal(await ui("document.querySelector('.pdf-strip [aria-current=page]')?.getAttribute('aria-label')"), 'Page 3', 'the current page is marked')
   await ui("document.querySelector('.pdf-strip .pdf-thumb').click()")
   await until('a click goes to the page', async () => (await here()) === '1')
-  await ui("document.querySelector('.pdf-strip .pdf-thumb').focus(); document.querySelector('.pdf-strip').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))")
+  await realClick('.pdf-strip .pdf-thumb')
+  await press('ArrowDown', 'ArrowDown')
   await until('the arrows move between thumbnails', async () => (await ui('document.activeElement?.getAttribute("aria-label")')) === 'Page 2')
   assert.equal(await here(), '1', 'and do not turn the page')
   await shot('strip')
