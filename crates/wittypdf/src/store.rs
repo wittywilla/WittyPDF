@@ -74,7 +74,8 @@ const MIGRATIONS: &[&str] = &["CREATE TABLE annotations (
 	 CREATE TABLE definitions (
 	   word TEXT PRIMARY KEY,
 	   json TEXT NOT NULL,
-	   at INTEGER NOT NULL);"];
+	   at INTEGER NOT NULL);
+	 CREATE INDEX definitions_at ON definitions(at);"];
 
 const COLS: &str = "id, kind, chapter, pos, quote, prefix, suffix, color, note, data, created";
 
@@ -119,6 +120,8 @@ impl Db {
         let conn = Connection::open(dir.join(FILE))?;
         conn.busy_timeout(std::time::Duration::from_millis(5000))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // With a write-ahead log, NORMAL loses at most the last moments on a power cut, never the file.
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         let db = Self { conn: Mutex::new(conn), now };
         db.migrate()?;
         Ok(db)
@@ -239,12 +242,14 @@ impl Db {
     /// Keeps a word's definitions, and forgets the oldest words past [`MAX_CACHED_WORDS`].
     pub fn keep_definition(&self, word: &str, json: &str) -> Result<(), Error> {
         let at = (self.now)();
-        let c = self.c();
-        c.execute("INSERT OR REPLACE INTO definitions(word, json, at) VALUES(?, ?, ?)", params![word, json, at])?;
-        c.execute(
+        let mut c = self.c();
+        let tx = c.transaction()?;
+        tx.execute("INSERT OR REPLACE INTO definitions(word, json, at) VALUES(?, ?, ?)", params![word, json, at])?;
+        tx.execute(
             "DELETE FROM definitions WHERE word IN (SELECT word FROM definitions ORDER BY at DESC LIMIT -1 OFFSET ?)",
             [MAX_CACHED_WORDS],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
