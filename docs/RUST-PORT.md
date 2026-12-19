@@ -74,4 +74,4 @@ Rust: `model.rs` (limits, `Fail`, `Ann`, `Input`), `store.rs`, `state.rs`, `host
 
 ## Memory and CPU
 
-Recorded in the report of the PC run (`witty test`): see the numbers in `witty.json` `processes.main.limits`.
+`witty test` at SDK `ac2013e` on the PC (Linux): main process 2.8 MB idle, 4.0 MB at most, of 8 MB; 0 ms of CPU to start; 0.00% of a core idle. `main` is on demand and stops after two idle minutes. The process opens its database when the first route needs it.
