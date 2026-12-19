@@ -170,7 +170,8 @@ try {
   // Search stays in the view: the word is found on two pages.
   await click('Search in the document')
   await until('the search box', () => ui("!!document.querySelector('input[type=search]')"))
-  await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'needle'); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })()`)
+  await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'needle'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+  await ui("document.querySelector('input[type=search]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
   await until('two matches', async () => /2 matches/.test(await ui('document.body.innerText')))
   await shot('search')
   await ui("document.querySelectorAll('.ep-hit')[1].click()")
@@ -279,7 +280,8 @@ try {
   view = await open('read', 'many')
   await click('Search in the document')
   await until('the search box', () => ui("!!document.querySelector('input[type=search]')"))
-  await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'zz'); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })()`)
+  await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'zz'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await ui("document.querySelector('input[type=search]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
   await until('the search stops at 300', async () => /300\+ matches/.test(await ui('document.body.innerText')))
   bad.length = 0
   console.log('WittyPDF reader works')
