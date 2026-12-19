@@ -424,11 +424,13 @@ export default function PdfReader() {
     texts.current.set(i, t)
     return t
   }
+  const waiting = useRef<string | null>(null)
+  useEffect(() => { if (doc && waiting.current !== null) { const q = waiting.current; waiting.current = null; void search(q) } }, [doc]) // eslint-disable-line react-hooks/exhaustive-deps
   const search = async (q: string) => {
-    if (q.trim() === 'zz') host.report?.('warn', `DBG start doc=${!!doc} n=${n}`)
     setQuery(q); setPanel('search'); setFound(null); setFind(null)
     const want = q.trim().toLowerCase()
-    if (want.length < 2 || !doc) { setFound([]); return }
+    if (!doc) { waiting.current = q; return } // asked before the document is there: asked again when it is
+    if (want.length < 2) { setFound([]); return }
     const out: { page: number; snippet: string }[] = []
     for (let i = 0; i < n && out.length < 300; i++) {
       const t = await pageText(i)
@@ -438,7 +440,6 @@ export default function PdfReader() {
       }
       if (i % 20 === 19) setFound([...out]) // results appear while a long book is searched
     }
-    if (want === 'zz') host.report?.('warn', `DBG end n=${n} out=${out.length} t0=${texts.current.get(0)?.length}`)
     setFound(out)
     setFind(out.length ? { q: q.trim(), at: 0 } : null)
     if (out.length) goTo(out[0].page)

@@ -278,12 +278,11 @@ try {
   await until('and it is reported', async () => /"report","warn","a PDF could not be opened"/.test(await hostLog()))
   assert.ok(!/ticket=/.test(await hostLog()), 'a ticket never reaches the log')
   view = await open('read', 'many')
+  await until('the page is there', () => ui("document.querySelectorAll('.pdf-page').length === 1"))
   await click('Search in the document')
   await until('the search box', () => ui("!!document.querySelector('input[type=search]')"))
   await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'zz'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await ui("document.querySelector('input[type=search]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
-  await new Promise((r) => setTimeout(r, 1500))
-  console.log('DEBUG', await hostLog(), JSON.stringify(await ui("({ v: document.querySelector('input[type=search]')?.value, c: document.querySelector('.rd-count')?.textContent, t: document.querySelector('.textLayer')?.textContent.length })")))
   await until('the search stops at 300', async () => /300\+ matches/.test(await ui('document.body.innerText')))
   bad.length = 0
   console.log('WittyPDF reader works')
