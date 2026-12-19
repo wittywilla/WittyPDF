@@ -197,7 +197,7 @@ try {
   await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'crossing the line'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await ui("document.querySelector('input[type=search]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
   await until('one match', async () => /1 matches/.test(await ui('document.body.innerText')))
-  assert.equal(await ui("document.querySelectorAll('.textLayer span').length > 0 && [...document.querySelectorAll('.textLayer span')].filter((s) => s.textContent === 'cross' || s.textContent === 'ing the line').length"), 2, 'the phrase is in two text pieces')
+  await until('the phrase is in two text pieces', async () => (await ui("[...document.querySelectorAll('.textLayer span')].filter((s) => s.textContent === 'cross' || s.textContent === 'ing the line').length")) === 2)
   await click('Search in the document')
   await until('both pieces are marked, and the hit is the one looked at', () => ui("[...document.querySelectorAll('.pdf-hit-now')].map((s) => s.textContent).sort().join('|') === 'cross|ing the line'"))
   await shot('split-hit')
