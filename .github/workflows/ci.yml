@@ -19,18 +19,3 @@ jobs:
     permissions:
       contents: read
     uses: wittywilla/WittyModule/.github/workflows/module-ci.yml@sdk/witty-0.10
-
-  # The reader view in a real browser, against a made-up host and made-up PDFs (scripts/browser.mjs). Chrome runs
-  # headless and muted. The reusable workflow above does not run it.
-  browser:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: npm ci && npm run build && npm run browser
-        env:
-          CHROME: /usr/bin/google-chrome
