@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/manifest.json",
+  "id": "wittypdf",
+  "name": "WittyPDF",
+  "version": "0.6.0-alpha",
+  "publisher": "wittywilla",
+  "license": "AGPL-3.0-or-later",
+  "repo": "wittywilla/WittyPDF",
+  "status": "incomplete",
+  "statusNote": "Copying a quote or a citation needs the app's clipboard call, which the view bridge doesn't have yet, so the Cite and Copy buttons do nothing. The file's own links and the reader's worker run under the bridge's current content rules.",
+  "api": "7",
+  "server": ">=0.10.0-alpha <0.11.0",
+  "summary": "PDFs with selectable text, zoom, outline, thumbnails and search, with highlights, notes and handwriting.",
+  "description": "docs/description.md",
+  "categories": [
+    "books"
+  ],
+  "permissions": [
+    {
+      "capability": "data",
+      "why": "Keeps each person's highlights, notes, bookmarks and handwriting, and their reading choices, in a database of its own."
+    },
+    {
+      "capability": "library.read",
+      "why": "Asks the server whether the person may open a book before it keeps a note on it, so nobody ends up with notes on a book they can't see."
+    },
+    {
+      "capability": "network",
+      "hosts": [
+        "api.dictionaryapi.dev"
+      ],
+      "why": "Looks up the word a person chooses in a free English dictionary on the internet (only that word is sent), and keeps the answer so it asks once."
+    }
+  ],
+  "processes": {
+    "main": {
+      "run": "on-demand",
+      "idleStop": "2m",
+      "limits": {
+        "memory": "16MB",
+        "cpu": 0.1
+      }
+    }
+  },
+  "build": {
+    "main": {
+      "kind": "rust",
+      "main": "wittypdf"
+    }
+  },
+  "routes": "api.json",
+  "settings": "settings.json",
+  "extends": {
+    "readers": [
+      {
+        "formats": [
+          "pdf"
+        ],
+        "view": "read"
+      }
+    ]
+  },
+  "events": {
+    "subscribe": [
+      {
+        "type": "user.deleted",
+        "wake": true
+      }
+    ]
+  },
+  "data": {
+    "format": 1,
+    "backup": "library",
+    "uninstall": "ask",
+    "personal": true
+  },
+  "views": {
+    "read": {
+      "root": "web/dist/read",
+      "title": "PDF reader",
+      "fallback": false
+    }
+  }
+}

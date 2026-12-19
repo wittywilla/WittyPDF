@@ -19,7 +19,6 @@ You'll find it in:
 - [Study tools and handwriting](Study-tools-and-handwriting): highlights, notes, bookmarks,
   citations, read aloud, and writing on pages.
 - [Performance and security](Performance-and-security): what WittyPDF does to stay fast and safe.
-- [Embedding](Embedding): for developers adding WittyPDF to an app.
 
 ## Not supported yet
 

@@ -1,0 +1,790 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "WittyPDF",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/reader/{item}/annotations": {
+      "get": {
+        "operationId": "listAnnotations",
+        "summary": "The person's notes on a book.",
+        "description": "Their bookmarks, highlights and ink on one book, by place in it (at most 20000). Nobody else's are ever in it.",
+        "x-witty-auth": "user",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the server's number for the item.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The annotations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a book's number.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The database failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addAnnotation",
+        "summary": "Adds a bookmark, highlight or ink stroke.",
+        "description": "For a book the person may open. `kind` is required. `chapter` is the page, counting from 0, and `pos` is the page plus how far down it (a fraction); `data` is a highlight's boxes or an ink stroke, as JSON text, at most 256 KB. At most 20000 on a book for each person. The server's number and the time are made here.",
+        "x-witty-auth": "user",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the server's number for the item.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The annotation.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationInput"
+              }
+            }
+          }
+        },
+        "x-witty-max-body": 327680,
+        "responses": {
+          "201": {
+            "description": "The annotation as kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body can't be read, or the kind, page or place is wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a book's number, or one this person may not open.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There are already as many on this book (or in all) as may be kept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A field, or the body, is longer than a route takes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The database failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reader/{item}/annotations/{id}": {
+      "put": {
+        "operationId": "updateAnnotation",
+        "summary": "Changes one of the person's annotations.",
+        "description": "What the body says replaces what was kept; what it leaves out stays. The kind, the number and the time can't change. An empty `data` takes it away.",
+        "x-witty-auth": "user",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the server's number for the item.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The annotation's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "What to change.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationInput"
+              }
+            }
+          }
+        },
+        "x-witty-max-body": 327680,
+        "responses": {
+          "200": {
+            "description": "The annotation as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body can't be read, or a page or place is wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not this person's annotation on this book (someone else's is nothing found).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A field, or the body, is longer than a route takes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The database failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAnnotation",
+        "summary": "Removes one of the person's annotations.",
+        "description": "Its number is never used again.",
+        "x-witty-auth": "user",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the server's number for the item.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The annotation's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not this person's annotation on this book.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The database failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reader/settings": {
+      "get": {
+        "operationId": "getReaderSettings",
+        "summary": "The person's reading choices.",
+        "description": "Zoom, two pages and page colour are the ones the settings page has, as the server keeps them (with their defaults); the rest are the reader's own (what the pen is, what the highlight colours mean, a zoom for one book), kept here, at most 16 KB written out.",
+        "x-witty-auth": "user",
+        "responses": {
+          "200": {
+            "description": "The choices.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The database failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putReaderSettings",
+        "summary": "Changes some of the person's reading choices.",
+        "description": "Each value in `values` is put in and the rest stay; a `null` forgets a choice (and puts a settings-page choice back to its default). A choice's name is 1 to 64 letters, digits and `_ . : -`. A choice of the settings page must be one the page offers. The request is at most 16 KB, and so is what is kept. If any value is refused, none is kept.",
+        "x-witty-auth": "user",
+        "requestBody": {
+          "required": true,
+          "description": "The choices to change.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsBody"
+              }
+            }
+          }
+        },
+        "x-witty-max-body": 16384,
+        "responses": {
+          "200": {
+            "description": "The choices as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body can't be read, a name isn't one, or a choice of the settings page isn't one it offers.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More than 16 KB, in the request or kept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The database failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reader/define": {
+      "get": {
+        "operationId": "defineWord",
+        "summary": "Definitions of a word.",
+        "description": "In an English dictionary on the internet, asked once for each word and kept for a month. Letters, apostrophes and hyphens of the word are kept, in lower case, 1 to 40 of them; a word the dictionary doesn't know has no definitions.",
+        "x-witty-auth": "user",
+        "parameters": [
+          {
+            "name": "word",
+            "in": "query",
+            "required": true,
+            "description": "The word.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The definitions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No word, or not 1 to 40 letters.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The dictionary didn't answer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The database failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "required": [
+          "title",
+          "status",
+          "code"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        }
+      },
+      "Empty": {
+        "type": "object",
+        "properties": {}
+      },
+      "Annotation": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "chapter",
+          "pos",
+          "quote",
+          "prefix",
+          "suffix",
+          "color",
+          "note",
+          "created"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bookmark",
+              "highlight",
+              "ink"
+            ]
+          },
+          "chapter": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "The page, counting from 0."
+          },
+          "pos": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The page plus how far down it, as a fraction."
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "suffix": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "A colour name or #rrggbb."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 262144,
+            "description": "A highlight's boxes or an ink stroke, as JSON text."
+          },
+          "created": {
+            "type": "integer",
+            "description": "Unix seconds."
+          }
+        }
+      },
+      "AnnotationInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bookmark",
+              "highlight",
+              "ink"
+            ],
+            "description": "Required to add; ignored when changing."
+          },
+          "chapter": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "pos": {
+            "type": "number",
+            "minimum": 0
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "suffix": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 262144
+          }
+        }
+      },
+      "AnnotationList": {
+        "type": "object",
+        "required": [
+          "annotations"
+        ],
+        "properties": {
+          "annotations": {
+            "type": "array",
+            "maxItems": 20000,
+            "items": {
+              "$ref": "#/components/schemas/Annotation"
+            }
+          }
+        }
+      },
+      "AnnotationAnswer": {
+        "type": "object",
+        "required": [
+          "annotation"
+        ],
+        "properties": {
+          "annotation": {
+            "$ref": "#/components/schemas/Annotation"
+          }
+        }
+      },
+      "SettingsBody": {
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "values": {
+            "type": "object",
+            "description": "Choices by name; `null` forgets one.",
+            "additionalProperties": true
+          }
+        }
+      },
+      "SettingsAnswer": {
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "values": {
+            "type": "object",
+            "description": "Every choice the person has, by name.",
+            "additionalProperties": true
+          }
+        }
+      },
+      "Definition": {
+        "type": "object",
+        "properties": {
+          "word": {
+            "type": "string"
+          },
+          "phonetic": {
+            "type": "string"
+          },
+          "meanings": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "properties": {
+                "partOfSpeech": {
+                  "type": "string"
+                },
+                "definitions": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "definition"
+                    ],
+                    "properties": {
+                      "definition": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "example": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "DefinitionList": {
+        "type": "object",
+        "required": [
+          "definitions"
+        ],
+        "properties": {
+          "definitions": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/Definition"
+            }
+          }
+        }
+      }
+    }
+  }
+}

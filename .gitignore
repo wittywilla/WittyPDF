@@ -3,8 +3,8 @@ dist/
 release/
 *.key
 *.tsbuildinfo
-go.work
-go.work.sum
 .claude/
 .dev-modules
-.test-web.tmp/
+/target
+/.witty
+web/dist/
