@@ -65,6 +65,15 @@ Rust: `model.rs` (limits, `Fail`, `Ann`, `Input`), `store.rs`, `state.rs`, `host
 
 `witty test` runs the real process and checks every route against `api.json`.
 
+## Beyond 0.9 (branch improve/pdf)
+
+- Search words stay marked on every drawn page, the hit being looked at more strongly; a bar steps Next and Previous (buttons, Enter and Shift+Enter in the box, F3 and Shift+F3).
+- A thumbnail strip beside the pages (toggle in the bar), the current page marked and kept in view.
+- Zoom that follows the wheel (Ctrl) and two fingers: the pages scale live around the pointer and the zoom is set once, to any value from 25% to 500%, keeping the point under the pointer.
+- The outline nests and collapses, and marks the part the reader is in.
+- Arrow keys, Home and End move between entries of the outline, the strip, the thumbnails and the hits (a remote has nothing else).
+- Search, the page box and the zoom use no forms (a view's frame has no `allow-forms`).
+
 ## SDK and host gaps
 
 - **The view's own files in `connect-src` and `worker-src`.** A reader view's `connect-src` is the socket prefix and `http://<host>/api/reader/`; its `worker-src` is `blob:`. pdf.js fetches its WASM decoders, colour profiles, character maps and fonts, and starts its worker, from the view's own files. The browser check gives the view those two (as the coming SDK revision will); until the SDK does, a real host may block them (a page that needs a decoder would not draw). Nothing in the module works around it.
