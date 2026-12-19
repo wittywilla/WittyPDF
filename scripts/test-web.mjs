@@ -66,17 +66,27 @@ test('the module reads pdf, and the host serves the file: it takes no book apart
   assert.ok(!manifest.extends.scan, 'the host reads a PDF\'s title and page count itself')
 })
 
-test('every route the view calls is one api.json documents, and every route has its caller', () => {
+test('every route the kit calls is one api.json documents, and every route has its caller', () => {
   const documented = new Map()
   for (const [path, item] of Object.entries(api.paths)) for (const op of Object.values(item)) documented.set(op.operationId, { path, op })
-  const src = text('web/witty-reader.js')
-  const used = new Set([...src.matchAll(/call\('(\w+)'/g)].map((m) => m[1]))
-  assert.ok(used.size >= 6, [...used].join())
+  // The operation ids WittyInk's adaptHost calls (kit/host.ts `OP`); read from the kit when it is installed.
+  let used = ['listAnnotations', 'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'getReaderSettings', 'putReaderSettings', 'define']
+  const kit = join(root, 'node_modules/@wittywilla/wittyink/kit/host.ts')
+  if (existsSync(kit)) {
+    const block = /export const OP = \{([\s\S]*?)\} as const/.exec(readFileSync(kit, 'utf8'))[1]
+    assert.deepEqual([...block.matchAll(/(\w+):/g)].map((m) => m[1]).sort(), [...used].sort(), 'the kit calls the ids this module documents')
+  }
   for (const id of used) assert.ok(documented.has(id), `${id} is not in api.json`)
-  for (const id of documented.keys()) assert.ok(used.has(id), `${id} is in api.json and nothing calls it`)
-  // The paths the person routes have, as the SDK's design names them.
+  for (const id of documented.keys()) assert.ok(used.includes(id), `${id} is in api.json and the kit never calls it`)
   const paths = [...documented.values()].map((d) => d.path).sort()
   assert.deepEqual(paths, ['/reader/define', '/reader/settings', '/reader/settings', '/reader/{item}/annotations', '/reader/{item}/annotations', '/reader/{item}/annotations/{id}', '/reader/{item}/annotations/{id}'])
+  // The view is built on the kit's adapter and the SDK's reader host, copies of the SDK's own files.
+  const read = text('web/app/read.tsx')
+  assert.ok(read.includes('adaptHost(witty, await readerHost(witty))'))
+  assert.ok(manifest.permissions.some((p) => p.capability === 'features.use' && p.features.includes('reader.ink')), 'it uses WittyInk\'s reader.ink')
+  assert.deepEqual(manifest.uses, [{ name: 'reader.ink', range: '>=1.0.0 <2.0.0', optional: true }])
+  assert.ok(documented.get('getReaderSettings').op.responses['200'].content['application/json'].schema.$ref.endsWith('SettingsAnswer'))
+  assert.ok('define' in api.components.schemas.SettingsAnswer.properties, 'the settings answer says whether Define is offered')
 })
 
 test('the three choices of settings.json are the ones the reader reads and writes', () => {

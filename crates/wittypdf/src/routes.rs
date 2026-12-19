@@ -26,10 +26,10 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/reader/{item}/annotations", "listAnnotations"),
     ("POST", "/reader/{item}/annotations", "addAnnotation"),
     ("PUT", "/reader/{item}/annotations/{id}", "updateAnnotation"),
-    ("DELETE", "/reader/{item}/annotations/{id}", "deleteAnnotation"),
+    ("DELETE", "/reader/{item}/annotations/{id}", "removeAnnotation"),
     ("GET", "/reader/settings", "getReaderSettings"),
     ("PUT", "/reader/settings", "putReaderSettings"),
-    ("GET", "/reader/define", "defineWord"),
+    ("GET", "/reader/define", "define"),
 ];
 
 /// The choices `settings.json` has, which the server keeps and its settings page draws: the reader
@@ -128,12 +128,14 @@ async fn choices<H: Hosting>(db: &Db, host: &H, user: i64) -> Result<Map<String,
             out.insert(k, v);
         }
     }
+    // The study tools' choices are WittyInk's, the same in every reader; without WittyInk the reader has its own defaults.
+    out.extend(host.ink().await.unwrap_or_default());
     Ok(out)
 }
 
-/// GET /reader/settings: `{values}`.
+/// GET /reader/settings: `{values, define}`; `define` says this module has a dictionary, so the reader offers Define.
 pub async fn do_get_settings<H: Hosting>(db: &Db, host: &H, user: i64) -> Done {
-    Ok((200, json!({ "values": choices(db, host, user).await? })))
+    Ok((200, json!({ "values": choices(db, host, user).await?, "define": true })))
 }
 
 #[derive(Deserialize)]
@@ -149,8 +151,16 @@ pub async fn do_put_settings<H: Hosting>(db: &Db, host: &H, user: i64, body: &[u
     }
     let put: PutSettings = serde_json::from_slice(body).map_err(|_| Fail::bad("the body is {values}"))?;
     let mut mine = Map::new();
+    let mut ink = Map::new();
     let mut own = db.settings(user)?;
     for (k, v) in put.values {
+        if witty_ink::is_ink_key(&k) {
+            // WittyInk checks the value; what it refuses is passed on as this module's own 400.
+            if !v.is_null() {
+                ink.insert(k, v);
+            }
+            continue;
+        }
         if !valid_name(&k) {
             return Err(Fail::bad(format!("{k:?} is not a name for a choice")));
         }
@@ -167,6 +177,9 @@ pub async fn do_put_settings<H: Hosting>(db: &Db, host: &H, user: i64, body: &[u
     }
     if written(&own) > MAX_SETTINGS {
         return Err(Fail::too_big("the settings are more than 16 KB"));
+    }
+    if !ink.is_empty() {
+        host.set_ink(ink).await?;
     }
     db.put_settings(user, &own)?;
     if !mine.is_empty() {

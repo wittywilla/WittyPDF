@@ -19,11 +19,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { centerline, cite, colorName, Define, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconContents, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, saveInk, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
+import { centerline, cite, colorName, Define, exportNotes, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconContents, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, saveInk, laterSaver, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
 import './pdf.css'
 import { pdfKey } from './pdfKeys'
 import { loadPrefs, toSettings, type Prefs } from './prefs'
-import { notesFileName, notesMarkdown } from './notes'
 import { whenVoices } from './speech'
 
 // WittyPDF: the PDF reader, for papers, textbooks and scans: pages drawn by pdf.js
@@ -42,8 +41,8 @@ const OWN = import.meta.url
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.mjs', OWN).href
 const ASSETS = new URL('./pdfjs/', OWN).href
 
-// What the view's bridge kit adds to WittyInk's ReaderHost (web/witty-reader.js).
-type Host = ReturnType<typeof useHost> & { device?: string; save?: (f: { name: string; type: string; data: string }) => Promise<unknown> }
+// The reader host of the kit (adaptHost), and the device the view runs on (read.tsx adds it).
+type Host = ReturnType<typeof useHost> & { device?: string }
 
 type Size = { w: number; h: number } // a page in PDF points
 type Box = [number, number, number, number, number] // page, x, y, w, h (fractions of the page)
@@ -184,7 +183,8 @@ export default function PdfReader() {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [err, setErr] = useState('')
   const [sizes, setSizes] = useState<Size[]>([])
-  const [p, setP] = useState<Prefs>(() => loadPrefs(host.settings?.get('wittypdf'), host.key))
+  const [p, setP] = useState<Prefs>(() => loadPrefs(host.settings.get(), host.key))
+  const savePrefs = useMemo(() => laterSaver((v) => host.settings.save(v)), [host])
   const [voices, setVoices] = useState(false)
   useEffect(() => whenVoices(window.speechSynthesis, setVoices), [])
   const [width, setWidth] = useState(window.innerWidth)
@@ -217,7 +217,7 @@ export default function PdfReader() {
   const saved = useRef(-1)
   const lastDraw = useRef(0)
 
-  const setPrefs = (v: Partial<Prefs>) => setP((cur) => { const n = { ...cur, ...v }; host.settings?.save('wittypdf', toSettings(n, host.settings.get('wittypdf'), host.key)); return n })
+  const setPrefs = (v: Partial<Prefs>) => setP((cur) => { const n = { ...cur, ...v }; savePrefs(toSettings(n, host.settings.get(), host.key)); return n })
   const setInk = (v: Partial<InkPrefs>) => setInkState((cur) => { const n = { ...cur, ...v }; saveInk(n, host); return n })
   const dark = p.theme === 'dark'
   const pokeBar = () => { setBar(true); clearTimeout(barTimer.current); barTimer.current = setTimeout(() => setBar(false), 3500) }
@@ -448,8 +448,9 @@ export default function PdfReader() {
   }
   const onPointerDown = (e: React.PointerEvent) => {
     const pen = e.pointerType === 'pen'
-    if (pen && !ink.penOnly && !localStorage.getItem('wms.ink.pen')) {
-      try { localStorage.setItem('wms.ink.pen', '1') } catch { /* ignore */ }
+    // The first time a pen is seen, only the pen draws (a finger then scrolls); it is remembered with the person's choices.
+    if (pen && !ink.penOnly && host.settings.get().penSeen !== true) {
+      host.settings.save({ penSeen: true })
       setInk({ penOnly: true })
     }
     // In ink mode with palm rejection, a finger moves the page instead.
@@ -634,18 +635,18 @@ export default function PdfReader() {
           <button className="ibtn" onClick={() => goTo(current - cols)} disabled={current <= 0} aria-label="Previous page" title="Previous page"><IconPrev /></button>
           <Range min={0} max={Math.max(0, n - 1)} value={current} label="Page" valueText={`Page ${current + 1} of ${n}`} onChange={(v) => goTo(v)} />
           <button className="ibtn" onClick={() => goTo(current + cols)} disabled={current >= n - 1} aria-label="Next page" title="Next page"><IconNext /></button>
-          <form className="rd-foot-info" onSubmit={(e) => { e.preventDefault(); const el = e.currentTarget.elements.namedItem('pg') as HTMLInputElement; const v = Number(el.value); if (v >= 1 && v <= n) goTo(v - 1); el.blur() }}>
+          <div className="rd-foot-info">
             <span>Page</span>
-            <input name="pg" className="pdf-pg" key={current} defaultValue={current + 1} inputMode="numeric" aria-label="Go to page" onFocus={(e) => e.target.select()} />
+            <input name="pg" className="pdf-pg" key={current} defaultValue={current + 1} inputMode="numeric" aria-label="Go to page" onFocus={(e) => e.target.select()} onKeyDown={(e) => { if (e.key === 'Enter') { const el = e.currentTarget; const v = Number(el.value); if (v >= 1 && v <= n) goTo(v - 1); el.blur() } }} />
             <span>of {n}</span>
             {n > 1 && <><span className="rd-dot">·</span><b>{Math.round(((current + 1) / n) * 100)}%</b></>}
-          </form>
+          </div>
         </div>
       )}
 
       {panel && (
         <Sheet title={{ contents: 'Contents', notes: 'Notes & highlights', search: 'Search', display: 'Display' }[panel]} onClose={() => setPanel(null)}
-          actions={panel === 'notes' && anns.length > 0 ? <button className="btn sm ghost" onClick={() => void host.save?.({ name: notesFileName(it.title), type: 'text/markdown; charset=utf-8', data: notesMarkdown(it, anns, labels, place) })} title="Save as Markdown">Export</button> : undefined}>
+          actions={panel === 'notes' && anns.length > 0 ? <button className="btn sm ghost" onClick={() => void exportNotes(host, it, anns, labels, place)} title="Save as Markdown">Export</button> : undefined}>
           {panel === 'contents' && (
             <>
               <div className="seg pdf-tabs">{(['outline', 'pages'] as const).map((v) => <button key={v} className={tab === v ? 'active' : ''} aria-pressed={tab === v} onClick={() => setTab(v)}>{v === 'outline' ? 'Outline' : 'Pages'}</button>)}</div>
@@ -661,9 +662,9 @@ export default function PdfReader() {
           )}
           {panel === 'search' && (
             <>
-              <form onSubmit={(e) => { e.preventDefault(); search(query) }}>
-                <input className="input" type="search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search in this document" aria-label="Search in this document" />
-              </form>
+              <div>
+                <input className="input" type="search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') search(query) }} placeholder="Search in this document" aria-label="Search in this document" />
+              </div>
               {found === null && query && <div className="spinner" />}
               {found && <div className="rd-count">{found.length === 0 ? 'No matches' : `${found.length}${found.length >= 300 ? '+' : ''} matches`}</div>}
               {!query && <p className="rd-empty">Type a word or phrase and press Enter.</p>}
@@ -702,13 +703,13 @@ export default function PdfReader() {
       {sel && (
         <SelectionBar x={sel.x} y={sel.y} y2={sel.y2} quote={sel.quote} labels={labels} onHighlight={(c) => addHighlight(c)} onClose={() => setSel(null)}
           onNote={async () => { const s = sel; const a = await addHighlight('yellow'); if (a) setEdit({ ann: a, x: s.x, y: s.y2 }) }}
-          onDefine={host.define ? setDefine : undefined} onCite={() => navigator.clipboard?.writeText(cite(it, sel.quote, `p. ${sel.boxes[0][0] + 1}`))} onSearch={search}
+          onDefine={host.define ? setDefine : undefined} onCite={() => void host.copy(cite(it, sel.quote, `p. ${sel.boxes[0][0] + 1}`))} onSearch={search}
           onRead={voices ? () => readAloud(sel.quote.trim()) : undefined} />
       )}
       {edit && (
         <HighlightEditor ann={edit.ann} x={edit.x} y={edit.y} labels={labels} onDone={() => setEdit(null)} onRemove={() => deleteAnn(edit.ann)}
           onColor={(c) => { A.update(edit.ann, { color: c }); setEdit({ ...edit, ann: { ...edit.ann, color: c } }) }} onNote={(note) => A.update(edit.ann, { note })}
-          onCite={() => navigator.clipboard?.writeText(cite(it, edit.ann.quote, `p. ${edit.ann.chapter + 1}`))} />
+          onCite={() => void host.copy(cite(it, edit.ann.quote, `p. ${edit.ann.chapter + 1}`))} />
       )}
       {define && <Define word={define} onClose={() => setDefine(null)} />}
     </div>

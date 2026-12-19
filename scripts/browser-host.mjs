@@ -119,10 +119,10 @@ export function fixtures(module, state = { annotations: [], settings: {}, next: 
           return json({ annotation: out })
         }
         case 'updateAnnotation': { const a = state.annotations.find((x) => x.id === Number(path.id)); if (!a) return json({ message: 'no' }, 404); Object.assign(a, b); return json({}) }
-        case 'deleteAnnotation': state.annotations = state.annotations.filter((x) => x.id !== Number(path.id)); return json({})
-        case 'getReaderSettings': return json({ values: state.settings })
+        case 'removeAnnotation': state.annotations = state.annotations.filter((x) => x.id !== Number(path.id)); return json({})
+        case 'getReaderSettings': return json({ values: state.settings, define: true })
         case 'putReaderSettings': state.settings = { ...state.settings, ...b.values }; return json({ values: state.settings })
-        case 'defineWord': return json({ definitions: [{ word: 'needle', meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'a thin pointed tool' }] }] }] })
+        case 'define': return json({ definitions: [{ word: 'needle', meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'a thin pointed tool' }] }] }] })
         default: return json({ message: `no route ${operation}` }, 404)
       }
     })

@@ -273,7 +273,7 @@
         }
       },
       "delete": {
-        "operationId": "deleteAnnotation",
+        "operationId": "removeAnnotation",
         "summary": "Removes one of the person's annotations.",
         "description": "Its number is never used again.",
         "x-witty-auth": "user",
@@ -455,7 +455,7 @@
     },
     "/reader/define": {
       "get": {
-        "operationId": "defineWord",
+        "operationId": "define",
         "summary": "Definitions of a word.",
         "description": "In an English dictionary on the internet, asked once for each word and kept for a month. Letters, apostrophes and hyphens of the word are kept, in lower case, 1 to 40 of them; a word the dictionary doesn't know has no definitions.",
         "x-witty-auth": "user",
@@ -724,6 +724,10 @@
             "type": "object",
             "description": "Every choice the person has, by name.",
             "additionalProperties": true
+          },
+          "define": {
+            "type": "boolean",
+            "description": "True: this module has a dictionary, so the reader offers Define."
           }
         }
       },

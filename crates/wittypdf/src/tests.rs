@@ -23,6 +23,9 @@ struct Server {
     books: HashSet<i64>,
     /// What each person has set for themselves.
     mine: Mutex<HashMap<i64, Map<String, Value>>>,
+    /// Whether WittyInk is installed, and what each person has chosen for the study tools there.
+    ink_on: bool,
+    ink: Mutex<HashMap<i64, witty_ink::Values>>,
 }
 
 struct FakeHost {
@@ -54,6 +57,24 @@ impl Hosting for FakeHost {
                 mine.insert(k, v);
             }
         }
+        Ok(())
+    }
+
+    async fn ink(&self) -> Option<Map<String, Value>> {
+        if !self.server.ink_on {
+            return None;
+        }
+        let chosen = self.server.ink.lock().unwrap().get(&self.user).cloned().unwrap_or_default();
+        Some(witty_ink::complete(&chosen).into_iter().collect())
+    }
+
+    async fn set_ink(&self, values: Map<String, Value>) -> Result<(), Fail> {
+        if !self.server.ink_on {
+            return Ok(());
+        }
+        let changes: witty_ink::Values = values.into_iter().collect();
+        let clean = witty_ink::clean(&changes).map_err(Fail::bad)?;
+        self.server.ink.lock().unwrap().entry(self.user).or_default().extend(clean);
         Ok(())
     }
 }
@@ -97,7 +118,7 @@ struct TestApp {
 impl TestApp {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let server = Arc::new(Server { books: [10, 11].into_iter().collect(), mine: Mutex::default() });
+        let server = Arc::new(Server { books: [10, 11].into_iter().collect(), mine: Mutex::default(), ink_on: true, ink: Mutex::default() });
         Self { state: State::new(Some(dir.path().join("data"))), server, _dir: dir }
     }
 
@@ -172,7 +193,9 @@ fn manifest_matches_the_program() {
     assert!(m["id"] == "wittypdf" && m["api"] == "7" && m["version"] == env!("CARGO_PKG_VERSION"), "{}", m["id"]);
     assert_eq!(m["server"], ">=0.10.0-alpha <0.11.0");
     let caps: Vec<&str> = m["permissions"].as_array().unwrap().iter().map(|p| p["capability"].as_str().unwrap()).collect();
-    assert_eq!(caps, ["data", "library.read", "network"]);
+    assert_eq!(caps, ["data", "library.read", "network", "features.use"]);
+    assert_eq!(m["permissions"][3]["features"], json!(["reader.ink"]));
+    assert_eq!(m["uses"], json!([{ "name": "reader.ink", "range": witty_ink::RANGE, "optional": true }]), "WittyInk is optional");
     for p in m["permissions"].as_array().unwrap() {
         assert!(!p["why"].as_str().unwrap().is_empty());
     }
@@ -398,7 +421,7 @@ async fn settings_are_one_store_for_the_page_and_the_reader() {
         (&json!("width"), &json!(false), &json!("normal")),
         "defaults come from the server"
     );
-    assert_eq!(v.as_object().unwrap().len(), 3);
+    assert_eq!(v.as_object().unwrap().keys().filter(|k| !witty_ink::is_ink_key(k)).count(), 3, "the page's three, and the study tools' eight from WittyInk");
 
     // The reader sets a choice of the page and one of its own.
     let (s, v) = t
@@ -427,6 +450,45 @@ async fn settings_are_one_store_for_the_page_and_the_reader() {
     // Nobody else's are touched.
     let other = t.get(BOB).await;
     assert!(other.get("labels").is_none() && other["pageColour"] == "normal" && other["twoPages"] == false, "{other}");
+}
+
+/// The handwriting and colour choices are WittyInk's, the same in every reader: read from there, sent
+/// there, and never kept by this module.
+#[tokio::test]
+async fn study_tools_are_wittyinks() {
+    let t = TestApp::new();
+    let v = t.get(ANN).await;
+    assert_eq!((&v["pressure"], &v["penOnly"], &v["meaningYellow"]), (&json!(true), &json!(false), &json!("")), "its defaults");
+    let (_, answer) = unpack(routes::do_get_settings(&t.db(), &t.host(ANN), ANN).await);
+    assert_eq!(answer["define"], true, "this module has a dictionary");
+
+    let (s, v) = t.put(ANN, json!({ "values": { "penOnly": true, "meaningGreen": "  Key idea ", "zoom": "page", "books": {} } })).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!((&v["values"]["penOnly"], &v["values"]["meaningGreen"]), (&json!(true), &json!("Key idea")));
+    assert_eq!(t.server.ink.lock().unwrap()[&ANN]["penOnly"], true, "it went to WittyInk");
+    assert!(!t.db().settings(ANN).unwrap().contains_key("penOnly"), "this module keeps none of it");
+    assert!(!t.db().settings(ANN).unwrap().contains_key("meaningGreen"));
+    assert_eq!(t.get(BOB).await["penOnly"], false, "another person's are their own");
+
+    // A value WittyInk refuses is a 400, and nothing of the request is kept.
+    let (s, _) = t.put(ANN, json!({ "values": { "meaningBlue": "x".repeat(41), "books": { "k": { "zoom": 2 } } } })).await;
+    assert_eq!(s, 400);
+    let (s, _) = t.put(ANN, json!({ "values": { "pressure": "yes" } })).await;
+    assert_eq!(s, 400);
+    assert_eq!(t.db().settings(ANN).unwrap()["books"], json!({}), "the request that was refused kept nothing");
+}
+
+/// Without WittyInk the reader keeps working: its study-tool choices are its defaults and are dropped.
+#[tokio::test]
+async fn without_wittyink_the_reader_still_works() {
+    let mut t = TestApp::new();
+    t.server = Arc::new(Server { books: [10].into_iter().collect(), mine: Mutex::default(), ink_on: false, ink: Mutex::default() });
+    let v = t.get(ANN).await;
+    assert!(v.get("pressure").is_none(), "nothing of WittyInk's: the kit has its own defaults");
+    let (s, v) = t.put(ANN, json!({ "values": { "penOnly": true, "pageColour": "dark" } })).await;
+    assert_eq!(s, 200, "{v}");
+    assert!(v["values"].get("penOnly").is_none());
+    assert_eq!(v["values"]["pageColour"], "dark");
 }
 
 #[tokio::test]

@@ -12,15 +12,15 @@ WittyPDF 0.5 was a TypeScript web bundle on module API 6 (React on WittyInk arou
 
 ## One store for the three choices
 
-The settings page and the reader agree because they read and write one store: **the host's person settings** (`settings.json`). The reader view reads and writes everything through one module route, `GET`/`PUT /reader/settings`. The module keeps what the host cannot hold and merges the two:
+The settings page and the reader agree because they read and write one store: **the host's person settings** (`settings.json`). The reader view reads and writes everything through one module route, `GET`/`PUT /reader/settings` (the kit's `adaptHost`; it names the routes). The module merges three places:
 
 | What | Kept in |
 |---|---|
 | `zoom` (`width` or `page`), `twoPages`, `pageColour` | the host's person settings (`get_settings().person` / `put_my_settings`), so the settings page shows them |
-| a zoom in percent, per document (`books`, at most 60) | the module (it is not a choice the page offers, so it is never sent to the host) |
-| the kit's pen and colour meanings (`wittyink`, and the `localStorage` entries `wms.ink`, `wms.reader.labels`, `wms.ink.pen`) | the module (`local`) |
+| a zoom in percent, per document (`books`, at most 60), and `penSeen` | the module (a percent is not a choice the page offers, so it is never sent to the host) |
+| handwriting (pressure, only a pen draws, a pen writes at once, snap) and what each colour means (the eight `INK_SETTING_KEYS`) | WittyInk's `reader.ink` shared feature (`witty_ink::fetch` / `store`), the same in every reader; optional: without WittyInk the reader has the kit's defaults and these are dropped |
 
-A view has no `localStorage` (it has no origin), so the view installs a small `localStorage` for the kit (`web/app/localStore.ts`) that is the person's `local` value. `wms.pdfreader` of 0.9 (this device's copy of the display choices) is gone: there is no second copy to disagree. Each `PUT` is at most 16 KB and what is kept is at most 16 KB; a `null` removes a key.
+The kit's pen tool and colour names stay on the device through `witty.storage` (`host.local`). `wms.pdfreader`, `wms.ink.pen` and the other `localStorage` entries of 0.9 are gone: a view has no `localStorage`. Each `PUT` is at most 16 KB and what is kept is at most 16 KB; a `null` removes a key. The answer of `GET` says `define: true` (this module has a dictionary), so the reader offers Define.
 
 ## Names: 0.9 to 0.10
 
@@ -28,11 +28,11 @@ A view has no `localStorage` (it has no origin), so the view installs a small `l
 |---|---|
 | `module.json`, `integration.json` | `witty.json` |
 | `sdui.json` (settings entry, theme scope) | `settings.json` (the theme scope is gone: the view is built on the shared view tokens, `web/app/view.css`) |
-| `register.ts`, `index.ts` (the standalone export, `ReaderHost.pdf`) | `web/app/read.tsx`, `web/witty-reader.js` (`readerHost(witty)`); no embedding |
+| `register.ts`, `index.ts` (the standalone export, `ReaderHost.pdf`) | `web/app/read.tsx` (`adaptHost(witty, await readerHost(witty))`, the kit's adapter on the SDK's `web/reader.js`); no embedding |
 | `kit/web`, the Go kit workflows, `scripts/test-web.mjs` (old) | `scripts/build.mjs`, `scripts/test-web.mjs`, the Photos workflows (`.github/workflows`) |
 | `PdfReader.tsx` (`loadPrefs`, `savePrefs`, `toSettings`, `PREFS_KEY`, `DEF`) | `web/app/prefs.ts` (`loadPrefs`, `toSettings`, `bookZoom`, `withBookZoom`) |
-| `exportNotes` of the kit (a download link) | `web/app/notes.ts` (`notesMarkdown`, `notesFileName`) handed to `witty.save` |
-| `host.annotations`, `host.define`, `host.settings` of the app | module routes `listAnnotations`, `addAnnotation`, `updateAnnotation`, `deleteAnnotation`, `getReaderSettings`, `putReaderSettings`, `defineWord` (`routes.rs`) |
+| `exportNotes` of the kit (a download link) | the kit's `exportNotes(host, ...)`, which saves with `witty.save` |
+| `host.annotations`, `host.define`, `host.settings` of the app | module routes `listAnnotations`, `addAnnotation`, `updateAnnotation`, `removeAnnotation`, `getReaderSettings`, `putReaderSettings`, `define` (`routes.rs`) |
 | `tv-mode` class | `host.device === 'tv'` |
 | the app's annotations table (`/api/items/{id}/annotations`, `/api/annotations/{aid}`) | `store.rs` `Db` (rusqlite, `wittypdf.db`) |
 | the app's dictionary (`/api/dictionary`) | `define.rs` (`api.dictionaryapi.dev` through the egress proxy; kept 30 days, 2000 words at most) |
@@ -57,8 +57,9 @@ Rust: `model.rs` (limits, `Fail`, `Ann`, `Input`), `store.rs`, `state.rs`, `host
 | define: cache, a down dictionary (502, not kept), cut to size, a month and 2000 words | `tests::definitions`, `definitions_ask_for_a_word`, `a_dictionary_that_is_down_is_a_502_and_is_not_kept`, `what_the_dictionary_says_is_cut_to_size`, `the_dictionary_remembers_a_month_and_a_couple_of_thousand_words` |
 | a deleted person is forgotten; uninstall and quiet; refusals are problems | `tests::user_deleted_forgets_a_person`, `uninstall_and_quiet`, `refusals_are_problems` |
 | the reader's keys | `web/app/pdfKeys.test.mjs` (ported) |
-| display choices, notes file, voices, the localStorage shim, the clipboard shim | `web/app/{prefs,notes,speech,localStore,clipboard}.test.mjs` |
-| the kit adapter: routes by operation id, settings merge and flush, define, copy, save | `web/witty-reader.test.mjs` |
+| display choices, voices | `web/app/{prefs,speech}.test.mjs` |
+| the kit\'s adapter (operation ids, settings, define, copy, save) and the SDK\'s reader host | WittyInk `tests/adapter.test.mjs`, WittyModule `sdk/ts/reader.test.mjs`; here `scripts/test-web.mjs` checks the ids against `api.json` |
+| WittyInk shared settings: read, split off, sent on, refused, and absent | `tests::study_tools_are_wittyinks`, `without_wittyink_the_reader_still_works` |
 | the build, the page, the manifest, the routes the view calls, untrusted PDFs, the view tokens | `scripts/test-web.mjs` |
 | the view in headless Chrome against a made-up host and a made-up PDF (pages drawn, text, search, bookmark, display choices saved, close; no blocked request, no error, muted) | `scripts/browser.mjs`, `scripts/browser-host.mjs` |
 
@@ -67,9 +68,9 @@ Rust: `model.rs` (limits, `Fail`, `Ann`, `Input`), `store.rs`, `state.rs`, `host
 ## SDK and host gaps
 
 - **The view's own files in `connect-src` and `worker-src`.** A reader view's `connect-src` is the socket prefix and `http://<host>/api/reader/`; its `worker-src` is `blob:`. pdf.js fetches its WASM decoders, colour profiles, character maps and fonts, and starts its worker, from the view's own files. The browser check gives the view those two (as the coming SDK revision will); until the SDK does, a real host may block them (a page that needs a decoder would not draw). Nothing in the module works around it.
-- **`witty.copy` and `witty.open`** are not in the bridge yet. `witty-reader.js` calls `witty.copy({ text })` when it exists and otherwise copies nothing (`TODO(sdk)`), so **Cite** and **Copy** in the selection bar do nothing yet, and so does "More on Wiktionary" in Define.
-- **The kit (WittyInk 0.5.0)** copies with `navigator.clipboard` (the view installs a `navigator.clipboard` that asks `witty.copy`, `web/app/clipboard.ts`), and its Define links open with `target="_blank"`, which a frame without an origin cannot do.
-- `witty.save` exports the notes; there is no download link.
+- **`witty.copy` and `witty.open`** are not in the bridge yet. The kit's `host.copy` and `host.open` answer `false` until they are, so **Cite**, **Copy** and "More on Wiktionary" do nothing visible yet (`TODO` in the kit; no change here when the SDK adds them).
+- A frame with `sandbox="allow-scripts"` has no `allow-forms`: the search box and the page box use the Enter key, not a form.
+- **WittyInk** is pinned by commit (`8b5da94`, no tag yet): `package.json` for the kit, `Cargo.toml` for `witty-ink`.
 
 ## Memory and CPU
 

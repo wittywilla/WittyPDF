@@ -24,6 +24,13 @@ pub trait Hosting: Send + Sync {
 
     /// Sets some of them; a `null` puts a default back.
     fn set_my_settings(&self, values: Map<String, Value>) -> impl Future<Output = Result<(), Fail>> + Send;
+
+    /// The study tools' choices (handwriting, what the colours mean) from WittyInk, the same in every reader;
+    /// nothing when WittyInk isn't installed.
+    fn ink(&self) -> impl Future<Output = Option<Map<String, Value>>> + Send;
+
+    /// Sends changed study-tool choices to WittyInk. Dropped when WittyInk isn't installed; a refused value is a 400.
+    fn set_ink(&self, values: Map<String, Value>) -> impl Future<Output = Result<(), Fail>> + Send;
 }
 
 /// The server, over a handler's [`Cx`].
@@ -47,5 +54,14 @@ impl Hosting for CxHost<'_> {
     async fn set_my_settings(&self, values: Map<String, Value>) -> Result<(), Fail> {
         let body = PersonSettings { values: values.into_iter().collect::<BTreeMap<_, _>>() };
         self.0.host().put_my_settings(&body).await.map_err(|p| Fail::from_host(&p))
+    }
+
+    async fn ink(&self) -> Option<Map<String, Value>> {
+        witty_ink::fetch(self.0.host()).await.map(|v| v.into_iter().collect())
+    }
+
+    async fn set_ink(&self, values: Map<String, Value>) -> Result<(), Fail> {
+        let changes: witty_ink::Values = values.into_iter().collect();
+        witty_ink::store(self.0.host(), &changes).await.map(|_| ()).map_err(|p| Fail::from_host(&p))
     }
 }

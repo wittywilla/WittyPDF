@@ -30,6 +30,20 @@
         "api.dictionaryapi.dev"
       ],
       "why": "Looks up the word a person chooses in a free English dictionary on the internet (only that word is sent), and keeps the answer so it asks once."
+    },
+    {
+      "capability": "features.use",
+      "features": [
+        "reader.ink"
+      ],
+      "why": "Asks WittyInk for your handwriting and highlight choices, so one setting covers every reader, and sends them back when you change them in a PDF."
+    }
+  ],
+  "uses": [
+    {
+      "name": "reader.ink",
+      "range": ">=1.0.0 <2.0.0",
+      "optional": true
     }
   ],
   "processes": {
