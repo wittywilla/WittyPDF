@@ -437,6 +437,7 @@ export default function PdfReader() {
       }
       if (i % 20 === 19) setFound([...out]) // results appear while a long book is searched
     }
+    host.report?.('warn', `DBG search n=${n} q=${want} out=${out.length} t0=${texts.current.get(0)?.length}`)
     setFound(out)
     setFind(out.length ? { q: q.trim(), at: 0 } : null)
     if (out.length) goTo(out[0].page)
