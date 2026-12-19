@@ -9,18 +9,35 @@ import { extname, join } from 'node:path'
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' }
 
-/** A PDF of made-up pages, each with one line of text in a base font that is not embedded (so pdf.js needs its own font files). */
-export function madeUpPdf(lines = ['Alpha page, with a needle in it', 'The second page is about nothing', 'Third page: another needle here']) {
+/**
+ * A PDF of made-up pages, each with one line of text in a base font that is not embedded (so pdf.js needs its own
+ * font files). With `outline`, the document has a table of contents: two chapters, the first with one section.
+ */
+export function madeUpPdf(lines = ['Alpha page, with a needle in it', 'The second page is about nothing', 'Third page: another needle here'], { outline = true } = {}) {
   const objs = []
   const add = (s) => objs.push(s) && objs.length
-  add('<< /Type /Catalog /Pages 2 0 R >>')
-  add(`<< /Type /Pages /Kids [${lines.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${lines.length} >>`)
+  const pages = lines.length
+  const pageRef = (i) => 4 + i * 2
+  const outlineAt = 4 + pages * 2 // the number of the outline's root
+  add(`<< /Type /Catalog /Pages 2 0 R${outline ? ` /Outlines ${outlineAt} 0 R` : ''} >>`)
+  add(`<< /Type /Pages /Kids [${lines.map((_, i) => `${pageRef(i)} 0 R`).join(' ')}] /Count ${pages} >>`)
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
   lines.forEach((l, i) => {
-    const stream = `BT /F1 24 Tf 72 700 Td (${l.replace(/[()\\]/g, '\\$&')}) Tj ET`
+    const stream = `BT /F1 ${l.length > 200 ? 6 : 24} Tf 72 700 Td (${l.replace(/[()\\]/g, '\\$&')}) Tj ET`
     add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
   })
+  if (outline) {
+    const [root, one, section, two] = [outlineAt, outlineAt + 1, outlineAt + 2, outlineAt + 3]
+    add(`<< /Type /Outlines /First ${one} 0 R /Last ${two} 0 R /Count 3 >>`)
+    add(`<< /Title (Chapter one) /Parent ${root} 0 R /Next ${two} 0 R /First ${section} 0 R /Last ${section} 0 R /Count 1 /Dest [${pageRef(0)} 0 R /Fit] >>`)
+    add(`<< /Title (Section 1.1) /Parent ${one} 0 R /Dest [${pageRef(Math.min(1, pages - 1))} 0 R /Fit] >>`)
+    add(`<< /Title (Chapter two) /Parent ${root} 0 R /Prev ${one} 0 R /Dest [${pageRef(pages - 1)} 0 R /Fit] >>`)
+  }
+  return finish(objs)
+}
+
+function finish(objs, trailer = '') {
   let out = '%PDF-1.4\n'
   const at = []
   objs.forEach((o, i) => {
@@ -29,9 +46,30 @@ export function madeUpPdf(lines = ['Alpha page, with a needle in it', 'The secon
   })
   const xref = out.length
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('')}`
-  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R${trailer} >>\nstartxref\n${xref}\n%%EOF\n`
   return Buffer.from(out, 'latin1')
 }
+
+/** A PDF that wants a password: the file is complete, but what it asks for is not the empty password pdf.js tries. */
+export function lockedPdf() {
+  const hex = (n) => '<' + 'ab'.repeat(n) + '>'
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
+    `<< /Filter /Standard /V 1 /R 2 /O ${hex(32)} /U ${hex(32)} /P -4 >>`,
+  ]
+  return finish(objs, ` /Encrypt 4 0 R /ID [${hex(16)} ${hex(16)}]`)
+}
+
+/** Not a PDF at all, as a damaged download would be. */
+export const brokenPdf = () => Buffer.from('this was a document once, and now it is not\n'.repeat(40))
+
+/** Many words in one page, for the search's cap of 300. */
+export const manyPdf = () => madeUpPdf(['zz '.repeat(400)], { outline: false })
+
+/** The file of each made-up document, by name (the ticket of the file address). */
+export const DOCS = { main: () => madeUpPdf(), locked: lockedPdf, broken: brokenPdf, many: manyPdf }
 
 const HOST_PAGE = `<!doctype html><meta charset="utf-8"><title>host</title>
 <style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style>
@@ -50,7 +88,7 @@ const answers = {
     if (!r.ok) throw { code: -32000, message: j.message || 'failed', data: { code: 'failed', status: r.status } }
     return j
   },
-  'reader.file': () => ({ url: location.origin + '/api/reader/file?ticket=t', size: 0 }),
+  'reader.file': () => ({ url: location.origin + '/api/reader/file?ticket=' + (new URLSearchParams(location.search).get('doc') || 'main'), size: 0 }),
   'reader.progress': (p) => { window.__log.push(['progress', p.position, p.total]); return {} },
   'reader.report': (p) => { window.__log.push(['report', p.level, p.message]); return {} },
   notify: (p) => { window.__log.push(['notify', p.text]); return {} },
@@ -73,7 +111,7 @@ frame.src = '/view/read/index.html'
 
 /** The request handler of the made-up host. `state` is what the module "has stored", for the test to look at. */
 export function fixtures(module, state = { annotations: [], settings: {}, next: 1, requests: [] }) {
-  const pdf = madeUpPdf()
+  const files = Object.fromEntries(Object.entries(DOCS).map(([k, f]) => [k, f()]))
   return (req, res) => {
     const url = new URL(req.url, 'http://x')
     const send = (code, type, body, extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(body) }
@@ -96,7 +134,8 @@ export function fixtures(module, state = { annotations: [], settings: {}, next: 
       return send(200, TYPES[extname(file)] || 'application/octet-stream', readFileSync(file), { 'content-security-policy': csp, 'access-control-allow-origin': '*' })
     }
     if (url.pathname === '/api/reader/file') {
-      if (url.searchParams.get('ticket') !== 't') return send(403, 'text/plain', 'no')
+      const pdf = files[url.searchParams.get('ticket')]
+      if (!pdf) return send(403, 'text/plain', 'no')
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
       const base = { 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range, content-length, accept-ranges' }
       if (!range) return send(200, 'application/pdf', pdf, base)
