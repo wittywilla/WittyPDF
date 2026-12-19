@@ -353,7 +353,7 @@ async fn sizes_and_limits() {
 #[test]
 fn caps_are_the_documented_numbers_and_hold() {
     assert_eq!((MAX_PER_BOOK, MAX_DATA, MAX_SETTINGS), (20_000, 262_144, 16_384));
-    assert!(MAX_PER_PERSON > MAX_PER_BOOK);
+    const { assert!(MAX_PER_PERSON > MAX_PER_BOOK) };
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(dir.path()).unwrap();
     let a = crate::model::Input { kind: Some("bookmark".into()), ..Default::default() }.into_new().unwrap();
