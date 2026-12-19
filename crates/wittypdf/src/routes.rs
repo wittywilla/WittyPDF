@@ -187,15 +187,16 @@ fn done(d: Done) -> Result<Response, Fail> {
 
 type AppState = witty::web::State<Arc<App>>;
 
-
 async fn list_annotations(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
-    done(do_list(&app.state.db()?, user, &item))
+    let db = app.state.db()?;
+    done(do_list(&db, user, &item))
 }
 
 async fn add_annotation(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>, body: Bytes) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
-    done(do_add(&app.state.db()?, &CxHost(&cx), user, &item, &body).await)
+    let db = app.state.db()?;
+    done(do_add(&db, &CxHost(&cx), user, &item, &body).await)
 }
 
 async fn update_annotation(
@@ -205,28 +206,33 @@ async fn update_annotation(
     body: Bytes,
 ) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
-    done(do_update(&app.state.db()?, user, &item, &id, &body))
+    let db = app.state.db()?;
+    done(do_update(&db, user, &item, &id, &body))
 }
 
 async fn delete_annotation(witty::web::State(app): AppState, cx: Cx, Path((item, id)): Path<(String, String)>) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
-    done(do_delete(&app.state.db()?, user, &item, &id))
+    let db = app.state.db()?;
+    done(do_delete(&db, user, &item, &id))
 }
 
 async fn get_settings(witty::web::State(app): AppState, cx: Cx) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
-    done(do_get_settings(&app.state.db()?, &CxHost(&cx), user).await)
+    let db = app.state.db()?;
+    done(do_get_settings(&db, &CxHost(&cx), user).await)
 }
 
 async fn put_settings(witty::web::State(app): AppState, cx: Cx, body: Bytes) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
-    done(do_put_settings(&app.state.db()?, &CxHost(&cx), user, &body).await)
+    let db = app.state.db()?;
+    done(do_put_settings(&db, &CxHost(&cx), user, &body).await)
 }
 
 async fn define_word(witty::web::State(app): AppState, cx: Cx, Query(q): Query<Vec<(String, String)>>) -> Result<Response, Fail> {
     who_of(cx.person())?;
     let word = q.iter().find(|(k, _)| k == "word").map(|(_, v)| v.as_str());
-    done(do_define(&app.state.db()?, &Online, word).await)
+    let db = app.state.db()?;
+    done(do_define(&db, &Online, word).await)
 }
 
 /// The routes, over the module's state.

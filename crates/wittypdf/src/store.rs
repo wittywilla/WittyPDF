@@ -162,7 +162,8 @@ impl Db {
     pub fn add(&self, user: i64, item: i64, a: &Ann, per_book: usize, per_person: usize) -> Result<Option<Ann>, Error> {
         let mut c = self.c();
         let tx = c.transaction()?;
-        let book: i64 = tx.query_row("SELECT COUNT(*) FROM annotations WHERE user_id = ? AND item_id = ?", params![user, item], |r| r.get(0))?;
+        let book: i64 =
+            tx.query_row("SELECT COUNT(*) FROM annotations WHERE user_id = ? AND item_id = ?", params![user, item], |r| r.get(0))?;
         let all: i64 = tx.query_row("SELECT COUNT(*) FROM annotations WHERE user_id = ?", [user], |r| r.get(0))?;
         if book as usize >= per_book || all as usize >= per_person {
             return Ok(None);
@@ -183,7 +184,11 @@ impl Db {
     pub fn get(&self, user: i64, item: i64, id: i64) -> Result<Option<Ann>, Error> {
         Ok(self
             .c()
-            .query_row(&format!("SELECT {COLS} FROM annotations WHERE id = ? AND user_id = ? AND item_id = ?"), params![id, user, item], ann)
+            .query_row(
+                &format!("SELECT {COLS} FROM annotations WHERE id = ? AND user_id = ? AND item_id = ?"),
+                params![id, user, item],
+                ann,
+            )
             .optional()?)
     }
 
@@ -205,7 +210,8 @@ impl Db {
 
     /// What the module keeps of a person's reading choices.
     pub fn settings(&self, user: i64) -> Result<Map<String, Value>, Error> {
-        let json: Option<String> = self.c().query_row("SELECT json FROM reader_settings WHERE user_id = ?", [user], |r| r.get(0)).optional()?;
+        let json: Option<String> =
+            self.c().query_row("SELECT json FROM reader_settings WHERE user_id = ?", [user], |r| r.get(0)).optional()?;
         Ok(json.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
     }
 
@@ -216,7 +222,10 @@ impl Db {
             c.execute("DELETE FROM reader_settings WHERE user_id = ?", [user])?;
         } else {
             let json = serde_json::to_string(values).unwrap_or_else(|_| "{}".to_owned());
-            c.execute("INSERT INTO reader_settings(user_id, json) VALUES(?, ?) ON CONFLICT(user_id) DO UPDATE SET json = excluded.json", params![user, json])?;
+            c.execute(
+                "INSERT INTO reader_settings(user_id, json) VALUES(?, ?) ON CONFLICT(user_id) DO UPDATE SET json = excluded.json",
+                params![user, json],
+            )?;
         }
         Ok(())
     }

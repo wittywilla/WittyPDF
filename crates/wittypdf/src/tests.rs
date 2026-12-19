@@ -36,8 +36,10 @@ impl Hosting for FakeHost {
     }
 
     async fn my_settings(&self) -> Result<Map<String, Value>, Fail> {
-        let mut out: Map<String, Value> =
-            [("zoom", json!("width")), ("twoPages", json!(false)), ("pageColour", json!("normal"))].into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        let mut out: Map<String, Value> = [("zoom", json!("width")), ("twoPages", json!(false)), ("pageColour", json!("normal"))]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
         out.extend(self.server.mine.lock().unwrap().get(&self.user).cloned().unwrap_or_default());
         Ok(out)
     }
@@ -179,7 +181,12 @@ fn manifest_matches_the_program() {
     assert!(net.get("any").is_none());
     assert_eq!(m["data"]["personal"], true, "it keeps people's notes, so it must handle user.deleted");
     assert_eq!(m["data"]["backup"], "library");
-    let events: Vec<String> = m["events"]["subscribe"].as_array().unwrap().iter().map(|e| e.as_str().or_else(|| e["type"].as_str()).unwrap().to_owned()).collect();
+    let events: Vec<String> = m["events"]["subscribe"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e.as_str().or_else(|| e["type"].as_str()).unwrap().to_owned())
+        .collect();
     assert_eq!(events, [witty::events::USER_DELETED]);
     assert_eq!(m["routes"], "api.json");
     assert_eq!(m["settings"], "settings.json");
@@ -386,11 +393,17 @@ async fn notes_survive_a_restart() {
 async fn settings_are_one_store_for_the_page_and_the_reader() {
     let t = TestApp::new();
     let v = t.get(ANN).await;
-    assert_eq!((&v["zoom"], &v["twoPages"], &v["pageColour"]), (&json!("width"), &json!(false), &json!("normal")), "defaults come from the server");
+    assert_eq!(
+        (&v["zoom"], &v["twoPages"], &v["pageColour"]),
+        (&json!("width"), &json!(false), &json!("normal")),
+        "defaults come from the server"
+    );
     assert_eq!(v.as_object().unwrap().len(), 3);
 
     // The reader sets a choice of the page and one of its own.
-    let (s, v) = t.put(ANN, json!({ "values": { "pageColour": "sepia", "twoPages": true, "ink": { "tool": "pen" }, "labels": { "yellow": "Key" } } })).await;
+    let (s, v) = t
+        .put(ANN, json!({ "values": { "pageColour": "sepia", "twoPages": true, "ink": { "tool": "pen" }, "labels": { "yellow": "Key" } } }))
+        .await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["values"]["pageColour"], "sepia");
     assert_eq!(t.server.mine.lock().unwrap()[&ANN]["pageColour"], "sepia", "it went to the server's own store");
