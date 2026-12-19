@@ -181,7 +181,9 @@ try {
   await click('Close the document')
   await until('the host is asked to close', async () => /"close"/.test(await hostLog()))
   assert.ok(!/"report","(error|warn)"/.test(await hostLog()), 'the reader reported no trouble: ' + (await hostLog()))
-  assert.deepEqual(bad, [], 'the view loads without an error or a blocked request')
+  // A script-made click isn't a person's, so the frame refuses the focus the page moves into the search box; nothing else is left out.
+  const ignored = (m) => /focus-without-user-activation/.test(m)
+  assert.deepEqual(bad.filter((m) => !ignored(m)), [], 'the view loads without an error or a blocked request')
   console.log('WittyPDF reader works')
 } finally {
   server?.close()

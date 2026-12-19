@@ -133,7 +133,7 @@ test('a PDF is opened untrusted: no scripts or forms, read in parts, from files 
 test('the look is built on the view tokens: every variable the styles use has a value', () => {
   const css = [text('web/app/view.css'), text('web/app/pdf.css')]
   const ink = 'node_modules/@wittywilla/wittyink'
-  if (existsSync(join(root, ink))) for (const f of ['reader.css', 'kit.css']) css.push(text(`${ink}/${f}`))
+  if (existsSync(join(root, ink))) for (const f of ['reader.css', 'kit.css']) css.push(text(`${ink}/kit/${f}`))
   const all = css.join('\n')
   const defined = new Set([...all.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]))
   const used = new Set([...all.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))
@@ -163,7 +163,7 @@ test('the version is one: witty.json, package.json and Cargo.toml', () => {
 
 test('the permissions say why, and ask for no more than the routes use', () => {
   const caps = manifest.permissions.map((p) => p.capability)
-  assert.deepEqual(caps, ['data', 'library.read', 'network'])
+  assert.deepEqual(caps, ['data', 'library.read', 'network', 'features.use'])
   for (const p of manifest.permissions) assert.ok(p.why.length > 20, p.capability)
   assert.deepEqual(manifest.permissions[2].hosts, ['api.dictionaryapi.dev'])
 })
