@@ -373,7 +373,7 @@ async fn sizes_and_limits() {
     assert!(kept["note"] == "" && kept["chapter"] == 1, "{kept}");
 }
 
-/// The numbers: 20,000 a book as in 0.9, and the most a person may keep in all.
+/// The numbers: 20,000 a book, and the most a person may keep in all.
 #[test]
 fn caps_are_the_documented_numbers_and_hold() {
     assert_eq!((MAX_PER_BOOK, MAX_DATA, MAX_SETTINGS), (20_000, 262_144, 16_384));

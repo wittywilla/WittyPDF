@@ -122,7 +122,7 @@ test('a PDF is opened untrusted: no scripts or forms, read in parts, from files 
   // make sure the pdf.js the reader ships has no way to build code from a document.
   if (existsSync(join(root, 'node_modules/pdfjs-dist'))) {
     for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
-      const lib = text(`node_modules/pdfjs-dist/legacy/build/${f}`)
+      const lib = text(`node_modules/pdfjs-dist/build/${f}`)
       assert.doesNotMatch(lib, /\bnew Function\s*\(|[^.\w$]eval\s*\(/, `${f} can compile code`)
     }
     assert.equal(json('node_modules/pdfjs-dist/package.json').version, '6.5.438', 'pdf.js is the pinned one')

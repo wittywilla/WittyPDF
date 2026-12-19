@@ -20,7 +20,7 @@ export const views = {
 
 /** What of pdfjs-dist goes into the view as it is: [from, to] in the package and in `pdfjs/`. */
 export const PDFJS_FILES = [
-  ['legacy/build/pdf.worker.min.mjs', '../pdf.worker.min.mjs'],
+  ['build/pdf.worker.min.mjs', '../pdf.worker.min.mjs'],
   ['wasm', 'wasm'],
   ['iccs', 'iccs'],
   ['cmaps', 'cmaps'],

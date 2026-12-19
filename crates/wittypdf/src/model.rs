@@ -9,7 +9,7 @@ use witty::{
     web::{IntoResponse, Response},
 };
 
-/// Annotations one person may keep on one book (0.9's number).
+/// Annotations one person may keep on one book (a book is a book: 20,000 is far more than anyone marks).
 pub const MAX_PER_BOOK: usize = 20_000;
 /// Annotations one person may keep in all.
 pub const MAX_PER_PERSON: usize = 200_000;

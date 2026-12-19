@@ -32,7 +32,7 @@ An admin adds it from the module store inside WittyMediaServer: **Settings, Modu
 
 ## What it needs
 
-- [pdf.js](https://mozilla.github.io/pdf.js/), from `pdfjs-dist` (the build for older browsers, so TV web views can open it), which draws the pages. Its worker, decoders, colour profiles and font files are the reader view's own files.
+- [pdf.js](https://mozilla.github.io/pdf.js/), from `pdfjs-dist`, which draws the pages. Its worker, decoders, colour profiles and font files are the reader view's own files.
 - [WittyInk](https://github.com/wittywilla/WittyInk), the reading kit, bundled into the view.
 - A small program of its own (Rust, on demand, stops after two idle minutes) that keeps each person's notes, highlights, handwriting, display choices and word lookups.
 
