@@ -23,7 +23,7 @@ export function madeUpPdf(lines = ['Alpha page, with a needle in it', 'The secon
   add(`<< /Type /Pages /Kids [${lines.map((_, i) => `${pageRef(i)} 0 R`).join(' ')}] /Count ${pages} >>`)
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
   lines.forEach((l, i) => {
-    const stream = `BT /F1 ${l.length > 200 ? 6 : 24} Tf 72 700 Td (${l.replace(/[()\\]/g, '\\$&')}) Tj ET`
+    const stream = `BT /F1 ${l.length > 40 ? 6 : 24} Tf 72 700 Td (${l.replace(/[()\\]/g, '\\$&')}) Tj ET`
     add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
   })
@@ -65,8 +65,8 @@ export function lockedPdf() {
 /** Not a PDF at all, as a damaged download would be. */
 export const brokenPdf = () => Buffer.from('this was a document once, and now it is not\n'.repeat(40))
 
-/** Many words in one page, for the search's cap of 300. */
-export const manyPdf = () => madeUpPdf(['zz '.repeat(400)], { outline: false })
+/** Many words (60 a page on 8 pages: more than the search keeps), for the search's cap of 300; a page's text off its edge is not text pdf.js gives. */
+export const manyPdf = () => madeUpPdf(Array.from({ length: 8 }, () => 'zz '.repeat(60)), { outline: false })
 
 /** The file of each made-up document, by name (the ticket of the file address). */
 export const DOCS = { main: () => madeUpPdf(), locked: lockedPdf, broken: brokenPdf, many: manyPdf }

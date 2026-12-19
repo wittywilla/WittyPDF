@@ -278,7 +278,7 @@ try {
   await until('and it is reported', async () => /"report","warn","a PDF could not be opened"/.test(await hostLog()))
   assert.ok(!/ticket=/.test(await hostLog()), 'a ticket never reaches the log')
   view = await open('read', 'many')
-  await until('the page is there', () => ui("document.querySelectorAll('.pdf-page').length === 1"))
+  await until('the page is there', () => ui("document.querySelectorAll('.pdf-page').length === 8"))
   await click('Search in the document')
   await until('the search box', () => ui("!!document.querySelector('input[type=search]')"))
   await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'zz'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
