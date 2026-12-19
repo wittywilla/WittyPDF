@@ -116,23 +116,32 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
     return () => { gone = true; task?.cancel(); layer?.cancel() }
   }, [doc, index, scale, draw]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The search words stay marked on every page that is drawn; the one hit being looked at is marked more.
+  // The search words stay marked on every drawn page, the hit being looked at more strongly. A hit is found in the
+  // text of the whole page, as the search finds it, so one that runs from one text piece into the next is marked
+  // in both, and the marks always agree with the count.
   useEffect(() => {
     const el = text.current
     if (!el) return
+    const leaves = Array.from(el.querySelectorAll<HTMLElement>('span, br')).filter((x) => x.tagName === 'BR' || !x.querySelector('span'))
+    const spans: { el: HTMLElement; from: number; to: number }[] = []
+    let joined = ''
+    for (const x of leaves) {
+      x.classList.remove('pdf-hit', 'pdf-hit-now')
+      const t = x.tagName === 'BR' ? ' ' : x.textContent || ''
+      if (x.tagName !== 'BR') spans.push({ el: x, from: joined.length, to: joined.length + t.length })
+      joined += t
+    }
     const want = mark.toLowerCase()
-    let seen = 0
+    if (!want) return
+    const low = joined.toLowerCase()
     let target: HTMLElement | null = null
-    for (const sp of Array.from(el.querySelectorAll<HTMLElement>('span'))) {
-      sp.classList.remove('pdf-hit', 'pdf-hit-now')
-      if (!want) continue
-      const t = (sp.textContent || '').toLowerCase()
-      let c = 0
-      for (let at = t.indexOf(want); at >= 0; at = t.indexOf(want, at + want.length)) c++
-      if (!c) continue
-      sp.classList.add('pdf-hit')
-      if (active >= seen && active < seen + c) { sp.classList.add('pdf-hit-now'); target = sp }
-      seen += c
+    let n = 0
+    for (let at = low.indexOf(want); at >= 0; at = low.indexOf(want, at + want.length), n++) {
+      for (const sp of spans) {
+        if (sp.to <= at || sp.from >= at + want.length) continue
+        sp.el.classList.add('pdf-hit')
+        if (n === active) { sp.el.classList.add('pdf-hit-now'); target ??= sp.el }
+      }
     }
     target?.scrollIntoView({ block: 'center', inline: 'nearest' })
   }, [mark, active, laid])
@@ -420,7 +429,7 @@ export default function PdfReader() {
     const c = texts.current.get(i)
     if (c !== undefined || !doc) return c || ''
     const content = await (await doc.getPage(i + 1)).getTextContent()
-    const t = content.items.map((x: any) => (x.str || '') + (x.hasEOL ? '\n' : '')).join('').replace(/[ \t]+/g, ' ')
+    const t = content.items.map((x: any) => (x.str || '') + (x.hasEOL ? ' ' : '')).join('')
     texts.current.set(i, t)
     return t
   }

@@ -60,7 +60,7 @@ try {
   server = createServer(fixtures(module, state)).listen(0, '127.0.0.1')
   await new Promise((ok) => server.on('listening', ok))
   const page = `http://127.0.0.1:${server.address().port}/`
-  const browser = start(chrome, ['--headless=new', '--mute-audio', '--no-first-run', '--disable-gpu', '--disable-gpu-compositing', '--disable-software-rasterizer', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1280,900', 'about:blank'])
+  const browser = start(chrome, ['--headless=new', ...(process.env.CI ? ['--no-sandbox'] : []), '--mute-audio', '--no-first-run', '--disable-gpu', '--disable-gpu-compositing', '--disable-software-rasterizer', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1280,900', 'about:blank'])
   const ws = new WebSocket(await line(browser.stderr, /(ws:\S+)/))
   await new Promise((ok, no) => {
     ws.onopen = ok
@@ -190,6 +190,19 @@ try {
   await shot('find')
   await click('Close search')
   await until('the marks go with the search', () => ui("!document.querySelector('.pdf-hit, .pdf-find')"))
+
+  // A phrase that runs over two text pieces (two fonts on one line) is one hit, and both pieces are marked.
+  await click('Search in the document')
+  await until('the search box again', () => ui("!!document.querySelector('input[type=search]')"))
+  await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'crossing the line'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await ui("document.querySelector('input[type=search]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+  await until('one match', async () => /1 matches/.test(await ui('document.body.innerText')))
+  assert.equal(await ui("document.querySelectorAll('.textLayer span').length > 0 && [...document.querySelectorAll('.textLayer span')].filter((s) => s.textContent === 'cross' || s.textContent === 'ing the line').length"), 2, 'the phrase is in two text pieces')
+  await click('Search in the document')
+  await until('both pieces are marked, and the hit is the one looked at', () => ui("[...document.querySelectorAll('.pdf-hit-now')].map((s) => s.textContent).sort().join('|') === 'cross|ing the line'"))
+  await shot('split-hit')
+  await click('Close search')
+  await until('and the marks go', () => ui("!document.querySelector('.pdf-hit, .pdf-find')"))
 
   // Zoom: the steps, the keys, and the fit.
   const level = () => ui("document.querySelector('.pdf-zoom-level')?.textContent ?? ''")

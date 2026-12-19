@@ -13,18 +13,20 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
  * A PDF of made-up pages, each with one line of text in a base font that is not embedded (so pdf.js needs its own
  * font files). With `outline`, the document has a table of contents: two chapters, the first with one section.
  */
-export function madeUpPdf(lines = ['Alpha page, with a needle in it', 'The second page is about nothing', 'Third page: another needle here'], { outline = true } = {}) {
+export function madeUpPdf(lines = ['Alpha page, with a needle in it', 'The second page is about nothing', 'Third page: another needle here'], { outline = true, split = true } = {}) {
   const objs = []
   const add = (s) => objs.push(s) && objs.length
   const pages = lines.length
   const pageRef = (i) => 4 + i * 2
   const outlineAt = 4 + pages * 2 // the number of the outline's root
+  const fontTwo = outlineAt + (outline ? 4 : 0) // a second font, for a phrase over two text pieces
   add(`<< /Type /Catalog /Pages 2 0 R${outline ? ` /Outlines ${outlineAt} 0 R` : ''} >>`)
   add(`<< /Type /Pages /Kids [${lines.map((_, i) => `${pageRef(i)} 0 R`).join(' ')}] /Count ${pages} >>`)
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
   lines.forEach((l, i) => {
-    const stream = `BT /F1 ${l.length > 40 ? 6 : 24} Tf 72 700 Td (${l.replace(/[()\\]/g, '\\$&')}) Tj ET`
-    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
+    // On the second page of a document with `split`, a phrase runs over two text pieces in two fonts.
+    const stream = `BT /F1 ${l.length > 40 ? 6 : 24} Tf 72 700 Td (${l.replace(/[()\\]/g, '\\$&')}) Tj ET` + (split && i === 1 ? ' BT /F1 24 Tf 72 640 Td (cross) Tj ET BT /F2 24 Tf 130 640 Td (ing the line) Tj ET' : '')
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 ${fontTwo} 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
   })
   if (outline) {
@@ -34,6 +36,7 @@ export function madeUpPdf(lines = ['Alpha page, with a needle in it', 'The secon
     add(`<< /Title (Section 1.1) /Parent ${one} 0 R /Dest [${pageRef(Math.min(1, pages - 1))} 0 R /Fit] >>`)
     add(`<< /Title (Chapter two) /Parent ${root} 0 R /Prev ${one} 0 R /Dest [${pageRef(pages - 1)} 0 R /Fit] >>`)
   }
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>')
   return finish(objs)
 }
 
@@ -66,7 +69,7 @@ export function lockedPdf() {
 export const brokenPdf = () => Buffer.from('this was a document once, and now it is not\n'.repeat(40))
 
 /** Many words (60 a page on 8 pages: more than the search keeps), for the search's cap of 300; a page's text off its edge is not text pdf.js gives. */
-export const manyPdf = () => madeUpPdf(Array.from({ length: 8 }, () => 'zz '.repeat(60)), { outline: false })
+export const manyPdf = () => madeUpPdf(Array.from({ length: 8 }, () => 'zz '.repeat(60)), { outline: false, split: false })
 
 /** The file of each made-up document, by name (the ticket of the file address). */
 export const DOCS = { main: () => madeUpPdf(), locked: lockedPdf, broken: brokenPdf, many: manyPdf }
