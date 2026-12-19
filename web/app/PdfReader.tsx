@@ -425,6 +425,7 @@ export default function PdfReader() {
     return t
   }
   const search = async (q: string) => {
+    if (q.trim() === 'zz') host.report?.('warn', `DBG start doc=${!!doc} n=${n}`)
     setQuery(q); setPanel('search'); setFound(null); setFind(null)
     const want = q.trim().toLowerCase()
     if (want.length < 2 || !doc) { setFound([]); return }
@@ -437,7 +438,7 @@ export default function PdfReader() {
       }
       if (i % 20 === 19) setFound([...out]) // results appear while a long book is searched
     }
-    host.toast(`DBG search n=${n} q=${want} out=${out.length} t0=${texts.current.get(0)?.length}`)
+    if (want === 'zz') host.report?.('warn', `DBG end n=${n} out=${out.length} t0=${texts.current.get(0)?.length}`)
     setFound(out)
     setFind(out.length ? { q: q.trim(), at: 0 } : null)
     if (out.length) goTo(out[0].page)
