@@ -74,4 +74,4 @@ Rust: `model.rs` (limits, `Fail`, `Ann`, `Input`), `store.rs`, `state.rs`, `host
 
 ## Memory and CPU
 
-`witty test` at SDK `ac2013e` on the PC (Linux): main process 2.8 MB idle, 4.0 MB at most, of 8 MB; 0 ms of CPU to start; 0.00% of a core idle. `main` is on demand and stops after two idle minutes. The process opens its database when the first route needs it.
+`witty test` at SDK `ac2013e` on the PC (Linux): main process 3.5 MB idle, 5.4 MB at most, of 8 MB (opt-level 3); 80 ms of CPU to start; 0.00% of a core idle. `main` is on demand and stops after two idle minutes. The process opens its database when the first route needs it.
