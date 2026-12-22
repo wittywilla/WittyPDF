@@ -13,7 +13,7 @@
   },
   "repository": "github:wittywilla/WittyPDF",
   "dependencies": {
-    "@wittywilla/wittyink": "github:wittywilla/WittyInk#8b5da944cd25ac7c0ba7ad0c0820423a804d4a1e",
+    "@wittywilla/wittyink": "github:wittywilla/WittyInk#032678568c91906ee40beb2077ddc5cbedc74cc6",
     "pdfjs-dist": "6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
