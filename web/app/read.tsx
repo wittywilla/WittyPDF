@@ -5,7 +5,7 @@
 import { createRoot } from 'react-dom/client'
 import { adaptHost, HostContext } from '@wittywilla/wittyink'
 import { connect } from '../witty.js'
-import { readerHost } from '../reader.js'
+import { readerHost } from '../witty-reader.js'
 import PdfReader from './PdfReader'
 import '@wittywilla/wittyink/kit.css'
 import './view.css'
@@ -18,7 +18,9 @@ function Failure({ text }: { text: string }) {
 
 async function start() {
   const witty = await connect()
-  const host = Object.assign(await adaptHost(witty, await readerHost(witty)), { device: witty.hello?.device })
+  const base = await readerHost(witty)
+  if (base.failure) throw new Error([base.failure.message, base.failure.fix].filter(Boolean).join(' '))
+  const host = Object.assign(await adaptHost(witty, base), { device: witty.hello?.device })
   // The app's Back closes a panel first, then the book.
   witty.on('back', () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return true })
   createRoot(root).render(<HostContext.Provider value={host}><PdfReader /></HostContext.Provider>)

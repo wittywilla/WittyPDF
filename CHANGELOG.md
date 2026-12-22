@@ -15,10 +15,8 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 - Search stays in the reader. Read aloud shows only when the device has a voice.
 - Notes are exported through the app's save, not a download link.
 
-### Known gaps
-
-- Copy and Cite copy nothing until the bridge has `witty.copy`.
-- The view's own files must be allowed in `connect-src` and `worker-src` (the next SDK revision).
+- Copy and Cite go through the app's clipboard, and links open outside the app.
+- A PDF that can't be read says why.
 
 ## 0.5.0
 
