@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "zoom": {
+      "type": "string",
+      "title": "Zoom",
+      "description": "How a PDF fits the window when you open it: the width of the window, or a whole page. Your choices in a PDF change these too. Outline, thumbnails, going to a page and search are in the reader.",
+      "enum": [
+        "width",
+        "page"
+      ],
+      "default": "width",
+      "x-witty-scope": "person",
+      "x-witty-group": "View",
+      "x-witty-page": "pdf"
+    },
+    "twoPages": {
+      "type": "boolean",
+      "title": "Two pages across",
+      "description": "Show two pages side by side. Your choices in a PDF change this too.",
+      "default": false,
+      "x-witty-scope": "person",
+      "x-witty-group": "View",
+      "x-witty-page": "pdf"
+    },
+    "pageColour": {
+      "type": "string",
+      "title": "Page colour",
+      "description": "normal: as printed (white); sepia: warm and soft; dark: light text on dark pages, which changes pictures' colours too. Your choices in a PDF change this too.",
+      "enum": [
+        "normal",
+        "sepia",
+        "dark"
+      ],
+      "default": "normal",
+      "x-witty-scope": "person",
+      "x-witty-group": "View",
+      "x-witty-page": "pdf"
+    },
+    "dictionary": {
+      "type": "boolean",
+      "title": "Look up words in an online dictionary",
+      "description": "On: a person who selects a word can look it up. The module sends that one word, and nothing else, to a free dictionary service (api.dictionaryapi.dev); nobody's device talks to it. Off: the reader has no Define button.",
+      "default": true,
+      "x-witty-group": "Definitions",
+      "x-witty-page": "pdf"
+    }
+  },
+  "additionalProperties": false
+}

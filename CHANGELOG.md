@@ -3,6 +3,40 @@
 What changed in WittyPDF, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## 0.6.0-alpha
+
+### What's new
+
+- **Made for WittyMediaServer 0.10.** Module API 7. The reader is a view of the module (`views.read`), and a small Rust program keeps each person's notes, highlights, handwriting, display choices and word lookups. The host serves the PDF itself.
+
+- **A shelf of PDFs:** Continue reading, next in a series, new, and tabs for every PDF, series, authors and genres, with search. Mark as read and back.
+- **Titles, authors, pages and covers** are read from the files when a library is scanned.
+- **Save and bring back your notes:** as Markdown, or as a file that this and the other readers take back. Nothing is added twice.
+- **A highlighter stroke over text marks the text** (switch it off in the pen's choices). Previous and next page are in the handwriting bar.
+- **A PDF that can't be opened** gets a page that says why, with Try again. A damaged page says so and leaves the others readable.
+- **Your notes in PDFs show in WittyInk's page of all your notes.**
+- An administrator can switch the online dictionary off.
+- **Links in a PDF work:** to a page or a named place in the file, with Back to where the link was, and to the web. A web link shows its whole address and asks before it opens; only http and https do. Nothing else a PDF asks for ever runs: no scripts, programs, files or forms. Links are reached by mouse, touch, keyboard and a remote, and a screen reader reads them as links.
+- **A remote's Next, Previous and Stop** turn the pages, in the direction the document is read, and keep the place.
+- **Apps can draw the pages themselves** (`book: true`): the contents and page sizes, a page as a picture of the width they ask for, its words with where they are, and a search. Only one page of the file is held at a time, so a scan of hundreds of megabytes opens in the same memory as a letter, and it gets a cover too.
+- **Everything you keep moves in one file** (`/kept`): notes, handwriting, bookmarks and places, for the books you may open.
+
+### Changed
+
+- Your place is kept by the module too, so the shelf shows it wherever it runs.
+- Notes and places are refused for a book you may not open, on every route, not only when they are added.
+- The three display choices (zoom, two pages, page colour) live in one place, the person's settings; the settings page and the reader agree. A zoom in percent is kept per document by the module.
+- Search stays in the reader. Read aloud shows only when the device has a voice.
+- Long words of a note are cut to the limits of the file of notes (a quote 4,000 characters, a note 10,000) instead of refused.
+- Notes are exported through the app's save, not a download link.
+
+- Copy and Cite go through the app's clipboard, and links open outside the app.
+- A PDF that can't be read says why.
+- A protected PDF is refused before anything of it is read, also one that other programs open without asking for its password.
+- A damaged PDF is mended within a set amount of work and time, or given up. Pages for covers and apps are drawn by a second run of the program that holds one page and nothing else, and is ended when that page takes too long; other pages and books go on.
+- The shelf and the reader go by the newer of the place kept here and the place the app keeps, so reading on in another app isn't lost.
+- The reader takes all its colours, sizes and spaces from the app's own, with touch targets of 44 pixels, less motion when asked, right-to-left languages and text at 200%.
+
 ## 0.5.0
 
 ### What's new

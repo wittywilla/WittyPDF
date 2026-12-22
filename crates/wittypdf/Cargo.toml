@@ -1,0 +1,28 @@
+[package]
+name = "wittypdf"
+description = "WittyPDF, a module for WittyMediaServer: the shelf of PDFs, their covers and what they say about themselves, and each person's notes, places and reading choices."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1"
+cap = "0.1"
+http-body-util = "0.1"
+witty-pdf = { path = "../witty-pdf", features = ["store"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tracing = "0.1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "04dec448fabed7a915ec67edc642e0eaf32532ae" }
+witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "e48d1cde868efb1f58cd8716af1c4ef21b1561c6" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

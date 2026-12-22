@@ -1,0 +1,98 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 WittyWilla and contributors */
+/* PDF reader: a scrolling column (or two) of pages, each a canvas with the highlight boxes, the selectable text, the
+   ink and the links stacked over it. Everything around the pages uses WittyInk's kit.css: its colours, steps, target
+   size and states. Only the page itself has a colour of its own: a PDF is drawn on white paper, whatever the app's
+   theme, and on dark paper when the person turned the page colours round. */
+.pdf2 { --paper: #fff; }
+.pdf2.theme-dark { --paper: #1a1a1a; }
+.pdf-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+.pdf-scroll > .spinner { margin: 40vh auto; }
+.pdf-pages { display: flex; flex-direction: column; align-items: center; width: max-content; min-width: 100%; padding: calc(var(--target) + var(--sp-6)) var(--sp-4) 8rem; transform-origin: 0 0; }
+.pdf-pages.spread { display: grid; grid-template-columns: repeat(2, max-content); justify-content: center; }
+.pdf-page { position: relative; flex: none; background: var(--paper); box-shadow: 0 0 0 1px var(--border); }
+.pdf-page:focus { outline: none; }
+.pdf-page:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: 3px; }
+.pdf-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pdf-marks { position: absolute; inset: 0; pointer-events: none; }
+.pdf-marks div { position: absolute; border-radius: 2px; mix-blend-mode: multiply; }
+.theme-dark .pdf-marks div { mix-blend-mode: screen; }
+.pdf-marks div.noted { box-shadow: inset 0 -2px 0 var(--accent); }
+.pdf-bad { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: var(--sp-3); padding: var(--sp-4); text-align: center; background: var(--surface-raised); color: var(--text); }
+.pdf-bad p { margin: 0; max-width: 40ch; }
+.pdf-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
+.pdf-live { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.pdf-inking { touch-action: none; cursor: crosshair; }
+.pdf-inking .textLayer { pointer-events: none; user-select: none; }
+.pdf-hit { background: color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 2px; }
+.pdf-hit-now { background: color-mix(in srgb, var(--accent) 50%, transparent); box-shadow: 0 0 0 2px var(--accent); }
+
+/* The strip of page pictures beside the pages. */
+.pdf-strip { position: absolute; inset-inline-start: 0; top: 0; bottom: 0; z-index: 3; width: 8.5rem; display: flex; flex-direction: column; gap: var(--sp-2); overflow: auto; padding: calc(var(--target) + var(--sp-6)) var(--sp-2) 7rem; background: var(--surface-raised); border-inline-end: 1px solid var(--border); }
+.pdf2.has-strip > .pdf-scroll { inset: 0 0 0 8.5rem; }
+[dir="rtl"] .pdf2.has-strip > .pdf-scroll { inset: 0 8.5rem 0 0; }
+.pdf-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: var(--sp-2); }
+.pdf-thumb { display: grid; justify-items: center; align-content: start; gap: var(--sp-1); min-height: var(--target); padding: var(--sp-2); border: 0; border-radius: var(--radius); background: none; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; transition: background var(--fast); }
+.pdf-thumb:hover { background: var(--hover); color: var(--text); }
+.pdf-thumb:active { background: var(--pressed); }
+.pdf-thumb:focus-visible { outline-offset: calc(var(--ring) * -1); }
+.pdf-thumb canvas { width: 100%; height: auto; background: var(--paper); box-shadow: 0 0 0 1px var(--border); }
+.pdf-thumb.on { background: var(--selected); color: var(--text); }
+.pdf-thumb.on canvas { box-shadow: 0 0 0 3px var(--accent); }
+
+/* Over the pages: the matches of a search, and the way back from a link. */
+.pdf-find, .pdf-return { position: absolute; inset-inline: var(--sp-3); bottom: 7.5rem; z-index: 4; width: fit-content; max-width: calc(100% - var(--sp-6)); margin-inline: auto; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); }
+.pdf-find { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1); font-size: var(--text-sm); font-weight: 600; }
+.pdf-find span { min-width: 0; overflow-wrap: anywhere; }
+.pdf-return:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)) var(--surface-raised); }
+.pdf-return:active:not(:disabled) { background: linear-gradient(var(--pressed), var(--pressed)) var(--surface-raised); }
+.pdf-return svg { width: var(--icon); height: var(--icon); }
+
+/* The table of contents. A row steps in by its depth (--depth), at most so far that its words still have room. */
+.pdf-tabs { display: flex; margin-bottom: var(--sp-2); }
+.pdf-tabs button { flex: 1; }
+.pdf-outline { display: grid; gap: var(--sp-1); }
+.pdf-ol-row { display: flex; align-items: flex-start; padding-inline-start: min(calc(var(--depth, 0) * var(--sp-4)), 30%); }
+.pdf-ol-row .rd-list-item { flex: 1; min-width: 0; }
+.pdf-ol-gap { flex: none; width: var(--target); }
+
+/* In the bars: the zoom and the page number. */
+.pdf-zoom { display: flex; align-items: center; flex: none; }
+.pdf-zoom-level { min-width: 5rem; min-height: var(--target); padding-inline: var(--sp-2); border: 0; border-radius: var(--radius); background: var(--field); color: var(--text); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; transition: background var(--fast); }
+.pdf-zoom-level:hover { background: linear-gradient(var(--hover), var(--hover)) var(--field); }
+.pdf-zoom-level:active { background: linear-gradient(var(--pressed), var(--pressed)) var(--field); }
+.pdf-pg { width: 4.5em; min-height: var(--target); padding-inline: var(--sp-1); border: 1px solid var(--border); border-radius: var(--radius); background: var(--field); color: var(--text); font-weight: 600; text-align: center; }
+.pdf-pg:hover { border-color: var(--text-muted); }
+@media (max-width: 40rem) {
+  .pdf-pages { padding: calc(var(--target) * 2 + var(--sp-6)) var(--sp-2) 8rem; }
+  .pdf-strip { padding-top: calc(var(--target) * 2 + var(--sp-6)); }
+}
+
+/* Links: where the document has them. A finger reaches 44 px around each (links.ts), so they keep their size here. */
+.pdf-links { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.pdf-link { position: absolute; padding: 0; border: 0; border-radius: 2px; background: transparent; pointer-events: auto; }
+.pdf-link:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.pdf-link:active { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.pdf-link:focus-visible { background: color-mix(in srgb, var(--focus) 18%, transparent); }
+.pdf-inking .pdf-link { pointer-events: none; }
+
+/* What is asked before a web address opens. */
+.pdf-ask-back { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; padding: var(--sp-4); background: var(--scrim); }
+.pdf-ask { display: grid; gap: var(--sp-4); width: min(32rem, 100%); max-height: 100%; overflow: auto; padding: var(--sp-6); background: var(--surface-raised); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); }
+.pdf-ask h2 { margin: 0; font-size: var(--text-lg); line-height: 1.3; }
+.pdf-ask p { display: grid; gap: var(--sp-1); margin: 0; overflow-wrap: anywhere; }
+.pdf-ask p span { color: var(--text-muted); }
+.pdf-ask .pdf-ask-failed { color: var(--danger); }
+.pdf-ask-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+
+/* Selectable text over each page. Adapted from pdf.js's viewer styles
+   (Apache-2.0, Mozilla Foundation). */
+.textLayer { position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 1; }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; }
+.textLayer span.markedContent { top: 0; height: 0; }
+.textLayer span[role="img"] { user-select: none; cursor: default; }
+.textLayer ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.textLayer br::selection { background: transparent; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.textLayer.selecting .endOfContent { top: 0; }

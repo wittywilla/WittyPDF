@@ -1,0 +1,183 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/manifest.json",
+  "id": "wittypdf",
+  "name": "WittyPDF",
+  "version": "0.6.0-alpha",
+  "publisher": "wittywilla",
+  "license": "AGPL-3.0-or-later",
+  "repo": "wittywilla/WittyPDF",
+  "status": "beta",
+  "api": "7",
+  "server": ">=0.10.0-alpha <0.11.0",
+  "summary": "PDFs with selectable text, zoom, outline, thumbnails and search, a shelf of them with covers, and highlights, notes and handwriting.",
+  "description": "docs/description.md",
+  "categories": [
+    "books"
+  ],
+  "permissions": [
+    {
+      "capability": "data",
+      "why": "Keeps each person's highlights, notes, bookmarks and handwriting, how far they have read, and their reading choices, in a database of its own."
+    },
+    {
+      "capability": "features.provide",
+      "features": [
+        "notes.pdf"
+      ],
+      "why": "Gives WittyInk a person's own notes in PDFs when that person opens the page of all their notes, saves them or brings them back from a file."
+    },
+    {
+      "capability": "features.use",
+      "features": [
+        "reader.ink"
+      ],
+      "why": "Asks WittyInk for your handwriting and highlight choices, so one setting covers every reader, and sends them back when you change them in a PDF."
+    },
+    {
+      "capability": "history.read",
+      "optional": true,
+      "why": "Shows on the shelf which books a person has begun or finished in another reader or app. Without it, the shelf knows only what was read here."
+    },
+    {
+      "capability": "history.write",
+      "optional": true,
+      "why": "Marks a book as finished or not read in the shared history when a person says so on the shelf."
+    },
+    {
+      "capability": "library.read",
+      "why": "Finds a PDF's file, and checks that a person may open a book before it shows or keeps anything for them."
+    },
+    {
+      "capability": "library.write",
+      "why": "Sets a PDF's first page as the item's picture, when nobody has chosen another."
+    },
+    {
+      "capability": "media.read",
+      "why": "Reads a PDF's file: its title and author when a scan looks at it, its first page for the cover, and which copy of a book it is when notes are saved to a file."
+    },
+    {
+      "capability": "network",
+      "hosts": [
+        "api.dictionaryapi.dev"
+      ],
+      "optional": true,
+      "why": "Looks up the word a person chooses in a free English dictionary on the internet (only that word is sent), and keeps the answer so it asks once."
+    }
+  ],
+  "uses": [
+    {
+      "name": "reader.ink",
+      "range": ">=1.0.0 <2.0.0",
+      "optional": true
+    }
+  ],
+  "processes": {
+    "main": {
+      "run": "on-demand",
+      "idleStop": "2m",
+      "limits": {
+        "memory": "256MB",
+        "cpu": 0.5
+      }
+    }
+  },
+  "build": {
+    "main": {
+      "kind": "rust",
+      "main": "wittypdf"
+    }
+  },
+  "routes": "api.json",
+  "settings": "settings.json",
+  "extends": {
+    "readers": [
+      {
+        "formats": [
+          "pdf"
+        ],
+        "view": "read",
+        "book": true
+      }
+    ],
+    "scan": {
+      "libraryKinds": [
+        "books"
+      ],
+      "process": "main",
+      "describe": true,
+      "identify": true,
+      "extensions": [
+        ".pdf"
+      ]
+    }
+  },
+  "events": {
+    "subscribe": [
+      {
+        "type": "user.deleted",
+        "wake": true
+      },
+      {
+        "type": "library.item.added",
+        "wake": true,
+        "kinds": [
+          "book"
+        ]
+      },
+      {
+        "type": "library.item.changed",
+        "wake": true,
+        "kinds": [
+          "book"
+        ]
+      },
+      {
+        "type": "library.item.removed"
+      }
+    ]
+  },
+  "data": {
+    "format": 1,
+    "backup": "saves",
+    "uninstall": "ask",
+    "personal": true
+  },
+  "views": {
+    "read": {
+      "root": "web/dist/read",
+      "title": "PDF reader",
+      "fallback": false,
+      "features": [
+        "clipboard-write"
+      ]
+    }
+  },
+  "provides": [
+    {
+      "name": "notes.pdf",
+      "version": "1.0.0",
+      "contract": "schemas/notes.pdf.json",
+      "process": "main",
+      "label": "Your notes in PDFs"
+    }
+  ],
+  "settingsPages": [
+    {
+      "id": "pdf",
+      "title": "PDFs",
+      "keywords": [
+        "reading",
+        "pdf",
+        "zoom",
+        "two pages",
+        "page colour",
+        "dictionary"
+      ]
+    }
+  ],
+  "ui": {
+    "documents": [
+      "screens.json"
+    ]
+  }
+}
