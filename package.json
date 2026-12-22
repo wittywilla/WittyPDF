@@ -8,15 +8,15 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "pretest": "npm run build",
-    "test": "node --experimental-strip-types --test scripts/test-web.mjs web/app/pdfKeys.test.mjs web/app/prefs.test.mjs web/app/snap.test.mjs web/app/speech.test.mjs",
+    "test": "node --experimental-strip-types --test scripts/test-web.mjs web/app/links.test.mjs web/app/pdfKeys.test.mjs web/app/prefs.test.mjs web/app/snap.test.mjs web/app/speech.test.mjs",
     "browser": "node scripts/browser.mjs"
   },
   "repository": "github:wittywilla/WittyPDF",
   "dependencies": {
-    "@wittywilla/wittyink": "github:wittywilla/WittyInk#2277d81348c891a4e83db88604fc78ada1eb03a6",
+    "@wittywilla/wittyink": "git+https://github.com/wittywilla/WittyInk.git#04dec448fabed7a915ec67edc642e0eaf32532ae",
     "pdfjs-dist": "6.5.438",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

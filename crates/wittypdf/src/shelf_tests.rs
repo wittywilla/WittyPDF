@@ -211,7 +211,10 @@ fn what_the_reader_kept_and_what_the_host_saw() {
     let mine = |at| Place { position: 1.0, total: 4.0, done: false, at };
     assert_eq!(Seen::of(&done, Some(&mine(1))).reading, Reading::Done, "finished elsewhere since");
     assert_eq!(Seen::of(&done, Some(&mine(i64::MAX))).reading, Reading::Begun(0.25), "begun again since");
-    assert!(Seen::of(&crate::sources::book_of(&it(false, "2026-01-02T00:00:00Z")), None).begun());
+    let begun = shelf::Book { length: 8, ..crate::sources::book_of(&it(false, "2026-01-02T00:00:00Z")) };
+    assert_eq!(Seen::of(&begun, None).reading, Reading::Begun(0.25), "the host's place, in pages");
+    assert_eq!(Seen::of(&begun, Some(&Place { done: true, ..mine(1) })).reading, Reading::Begun(0.25), "the newer one wins");
+    assert_eq!(Seen::of(&begun, Some(&mine(begun.host_at))).reading, Reading::Begun(0.25), "the reader tells both at once");
     assert!(!Place { position: 5.0, total: 4.0, ..Default::default() }.fits());
     assert!(!Place { position: f64::NAN, total: 4.0, ..Default::default() }.fits());
 }

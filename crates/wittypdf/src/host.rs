@@ -14,6 +14,7 @@ use witty::{
     web::{HeaderMap, header},
 };
 use witty_ink::Features;
+use witty_pdf::ink::places::Place;
 use witty_pdf::{MAX_READ, Source};
 
 /// One file of an item.
@@ -78,6 +79,9 @@ pub trait Hosting: Clone + Send + Sync + 'static {
 
     /// Whether the person who asked may open the item: nothing otherwise (404).
     fn visible(&self, id: &str) -> impl Future<Output = Result<(), Fail>> + Send;
+
+    /// Where the host has the person in a book: the position, whether it is finished, and when. None when it doesn't say.
+    fn progress(&self, id: &str, person: &str) -> impl Future<Output = Result<Option<Place>, Fail>> + Send;
 
     /// `len` bytes of a file from `start`, or fewer at its end.
     fn read(&self, file: &FileId, start: u64, len: u64) -> impl Future<Output = Result<Vec<u8>, Fail>> + Send;
@@ -163,6 +167,20 @@ impl Hosting for ClientHost {
         self.person.get_item(id, &GetItemParams::default()).await.map(drop).map_err(|p| Fail::from_host(&p))
     }
 
+    async fn progress(&self, id: &str, person: &str) -> Result<Option<Place>, Fail> {
+        let q = GetItemParams { watched_by: Some(person.to_owned()), ..Default::default() };
+        let it = match self.module.get_item(id, &q).await {
+            Ok(it) => it,
+            // Without the permission to see what people read, or a history, there is only the module's own place.
+            Err(p) if p.status == 403 || p.status == 404 => return Ok(None),
+            Err(p) => return Err(Fail::from_host(&p)),
+        };
+        Ok(it.watched.iter().find(|w| w.person == person).and_then(|w| {
+            let position = w.position.filter(|p| p.is_finite() && *p >= 0.0).unwrap_or(0.0);
+            Some(Place { position, total: 0.0, done: w.done, at: w.at?.as_second() })
+        }))
+    }
+
     async fn read(&self, file: &FileId, start: u64, len: u64) -> Result<Vec<u8>, Fail> {
         use http_body_util::BodyExt;
         if len == 0 {
@@ -227,6 +245,9 @@ impl Hosting for ClientHost {
     }
 }
 
+/// How long a part of a file is waited for.
+const ANSWER: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// A book's file as a [`Source`]: each read is a ranged call to the server. It is read only from a
 /// thread that may wait (`spawn_blocking`), never from the runtime's own.
 pub struct HostSource<H: Hosting> {
@@ -258,14 +279,14 @@ impl<H: Hosting> Source for HostSource<H> {
         self.handle.spawn(async move {
             let _ = tx.send(host.read(&file, offset, want as u64).await);
         });
-        match rx.recv() {
+        match rx.recv_timeout(ANSWER) {
             Ok(Ok(bytes)) => {
                 let n = bytes.len().min(want);
                 buf[..n].copy_from_slice(&bytes[..n]);
                 Ok(n)
             }
             Ok(Err(f)) => Err(std::io::Error::other(f.message)),
-            Err(_) => Err(std::io::Error::other("the server stopped answering")),
+            Err(_) => Err(std::io::ErrorKind::TimedOut.into()),
         }
     }
 }

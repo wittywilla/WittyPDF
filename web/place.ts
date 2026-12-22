@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 // Where the person is in the book, kept by the module too (PUT /reader/{item}/place): the shelf's pages
-// show it, on any host. The host's own place, which the reader kit saves, opens the book.
+// show it, on any host. The module answers with the newer of its own place and the host's, and that opens the book.
 
 type Call = (operation: string, args?: { path?: Record<string, string | number>; body?: unknown }) => Promise<any>
 type Base = { start: number; saveProgress(position: number, total: number): void; flushProgress?(): void; close(): void }
@@ -13,13 +13,13 @@ export type Finishing = { finished?(done: boolean): void }
 const AFTER = 1500
 
 /**
- * Makes `base` keep each place with the module as well, and open at the module's own place when the host has none.
+ * Makes `base` keep each place with the module as well, and open at the newer of the two.
  * Nothing here can stop a book from opening: a place that can't be kept is only not kept.
  */
 export async function keepPlace<T extends Base>(call: Call, item: string, base: T): Promise<T & Finishing> {
   const path = { item }
   const before = await call('getPlace', { path }).then((a) => a?.place ?? null, () => null) as { position: number; done: boolean } | null
-  if (!(base.start > 0) && before && !before.done && before.position > 0) base.start = before.position
+  if (before && !before.done) base.start = before.position
   // Opening a finished book to look at it leaves it finished: it is begun again with the first turn.
   let still = before?.done === true
   let at: [number, number] | null = null

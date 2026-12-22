@@ -652,7 +652,7 @@
       "kind": "custom",
       "title": "PDF reader",
       "icon": "book",
-      "description": "For administrators: each book library's scan, as the server shows it (how far it has got, and Scan for changes and Full rescan), then a way to the reader's settings. Everyone else sees what the reader is and a way to their own settings, and the scans say only administrators can start them.",
+      "description": "Each book library's scan (how far it has got, and Scan for changes and Full rescan), then a way to the reader's settings. A person who may not scan sees what the reader is and a way to their own settings.",
       "scope": "wittypdf",
       "sections": [
         {
@@ -669,7 +669,7 @@
           "props": {
             "title": "{each}",
             "empty": "message",
-            "emptyText": "Only administrators can scan a library."
+            "emptyText": "This library can't be scanned from here."
           },
           "source": {
             "item": "$each",
@@ -687,7 +687,7 @@
           "component": "Text",
           "props": {
             "role": "caption",
-            "text": "There is no book library yet. An administrator adds one in the server's library settings."
+            "text": "There are no books folders yet. Add one in the library settings."
           },
           "when": {
             "not": {
@@ -1020,12 +1020,12 @@
     {
       "op": "wittypdf:finish",
       "label": "Mark as finished",
-      "description": "Marks the book (item) as finished for the person, here and in the server's history."
+      "description": "Marks the book (item) as finished for the person, here and in the history."
     },
     {
       "op": "wittypdf:unread",
       "label": "Mark as not read",
-      "description": "Forgets how far the person has read the book (item), here and in the server's history."
+      "description": "Forgets how far the person has read the book (item), here and in the history."
     },
     {
       "op": "wittypdf:note.remove",

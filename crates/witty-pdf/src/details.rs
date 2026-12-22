@@ -9,8 +9,9 @@ use crate::head::Head;
 use crate::limits::{MAX_METADATA, MAX_PAGES};
 use crate::object::{Dict, Obj, words};
 use crate::source::Source;
-use quick_xml::Reader;
 use quick_xml::events::Event;
+use quick_xml::events::attributes::Attribute;
+use quick_xml::{Reader, XmlVersion};
 
 /// What a PDF says about itself; what it doesn't say is empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -105,7 +106,8 @@ fn is_title(t: &str) -> bool {
 fn packet(xml: &[u8]) -> Details {
     let mut d = Details::default();
     let mut authors: Vec<String> = vec![];
-    let mut reader = Reader::from_reader(xml);
+    let xml = String::from_utf8_lossy(xml);
+    let mut reader = Reader::from_str(&xml);
     let mut open: Vec<String> = vec![];
     let mut text = String::new();
     let mut take = |name: &str, value: &str| {
@@ -131,31 +133,29 @@ fn packet(xml: &[u8]) -> Details {
             _ => {}
         }
     };
-    let name = |n: &[u8]| String::from_utf8_lossy(n).into_owned();
-    let mut buf = vec![];
+    let value = |a: &Attribute<'_>| a.normalized_value(XmlVersion::Implicit1_0).unwrap_or_default().into_owned();
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(e)) => {
                 for a in e.attributes().flatten() {
-                    take(&name(a.key.as_ref()), &a.unescape_value().unwrap_or_default());
+                    take(a.key.as_ref(), &value(&a));
                 }
                 if open.len() >= 64 {
                     break;
                 }
-                open.push(name(e.name().as_ref()));
+                open.push(e.name().as_ref().to_owned());
                 text.clear();
             }
             Ok(Event::Empty(e)) => {
                 for a in e.attributes().flatten() {
-                    take(&name(a.key.as_ref()), &a.unescape_value().unwrap_or_default());
+                    take(a.key.as_ref(), &value(&a));
                 }
             }
-            Ok(Event::Text(t)) => text.push_str(&t.decode().unwrap_or_default()),
-            Ok(Event::CData(t)) => text.push_str(&t.decode().unwrap_or_default()),
+            Ok(Event::Text(t)) => text.push_str(&t),
+            Ok(Event::CData(t)) => text.push_str(&t),
             Ok(Event::GeneralRef(r)) => match r.resolve_char_ref() {
                 Ok(Some(c)) => text.push(c),
-                _ => text.push_str(match &*r.decode().unwrap_or_default() {
+                _ => text.push_str(match &*r {
                     "amp" => "&",
                     "lt" => "<",
                     "gt" => ">",

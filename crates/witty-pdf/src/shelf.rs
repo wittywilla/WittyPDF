@@ -53,8 +53,8 @@ pub struct Book {
     pub cover: String,
     /// The host says the person finished it.
     pub host_done: bool,
-    /// The host says the person began it.
-    pub host_begun: bool,
+    /// The place the host has kept, in pages; 0 when the person hasn't begun.
+    pub host_position: f64,
     /// When the host last saw them read it, in Unix seconds.
     pub host_at: i64,
 }
@@ -152,17 +152,17 @@ pub struct Seen<'a> {
 }
 
 impl<'a> Seen<'a> {
-    /// What the reader kept, and what the host has seen: the later one when the host says it is finished.
+    /// What the reader kept, and what the host has kept, whichever is newer: another app may have told only the host.
     pub fn of(book: &'a Book, own: Option<&Place>) -> Self {
         let host = if book.host_done {
             Reading::Done
-        } else if book.host_begun {
-            Reading::Begun(0.0)
+        } else if book.host_position > 0.0 {
+            Reading::Begun(if book.length > 0 { (book.host_position / book.length as f64).clamp(0.0, 1.0) } else { 0.0 })
         } else {
             Reading::Not
         };
         let (reading, at) = match own {
-            Some(p) if !(book.host_done && book.host_at > p.at) => {
+            Some(p) if p.at >= book.host_at => {
                 let r = if p.done {
                     Reading::Done
                 } else if p.position > 0.0 || p.total > 0.0 {

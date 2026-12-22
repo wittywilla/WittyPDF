@@ -5,12 +5,13 @@
 //! contents without being read whole.
 
 use crate::error::{Error, Result};
-use crate::limits::{MAX_OBJECT, MAX_OBJECTS, MAX_REBUILD, MAX_STREAM, MAX_TABLE, MAX_TABLES};
+use crate::limits::{MAX_OBJECT, MAX_OBJECTS, MAX_REBUILD, MAX_STREAM, MAX_TABLE, MAX_TABLES, MAX_TIME, MAX_WORK};
 use crate::object::{Dict, Lexer, Obj};
 use crate::source::{Source, read_all, read_range};
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Instant;
 
 /// Where an object is.
 #[derive(Debug, Clone, Copy)]
@@ -26,8 +27,44 @@ enum Where {
 /// The objects packed into one stream, by their numbers.
 type Packed = Rc<(Vec<u8>, HashMap<u32, usize>)>;
 
+/// An object as the file has it, byte for byte.
+pub(crate) struct Raw {
+    /// Its generation: a number a reference repeats.
+    pub(crate) generation: u16,
+    /// What it is.
+    pub(crate) is: Obj,
+    /// How it is written, up to its stream.
+    pub(crate) written: Vec<u8>,
+    /// Where its stream's bytes are, and how many there are.
+    pub(crate) stream: Option<(u64, u64)>,
+}
+
 /// How many streams of packed objects are kept unpacked.
 const KEPT: usize = 4;
+
+/// What one piece of work may still do.
+struct Budget {
+    left: Cell<u64>,
+    until: Cell<Instant>,
+}
+
+impl Budget {
+    fn new() -> Self {
+        Self { left: Cell::new(MAX_WORK), until: Cell::new(Instant::now() + MAX_TIME) }
+    }
+
+    /// Takes `n` bytes of work, and a little for the step itself.
+    fn take(&self, n: u64) -> Result<()> {
+        let left = self.left.get().saturating_sub(n.saturating_add(64));
+        self.left.set(left);
+        if left == 0 || Instant::now() > self.until.get() {
+            // Spent for good: whatever is tried next with it ends at once.
+            self.left.set(0);
+            return Err(Error::TooLong);
+        }
+        Ok(())
+    }
+}
 
 /// A PDF's table of objects.
 pub(crate) struct Head<'s> {
@@ -38,14 +75,22 @@ pub(crate) struct Head<'s> {
     /// Bytes before the file's own beginning, which its offsets don't count.
     base: u64,
     packed: RefCell<Vec<(u32, Packed)>>,
+    budget: Budget,
 }
 
 /// Something of the file and where it ends, read with as many bytes as it takes.
-fn grow<T>(src: &dyn Source, at: u64, most: usize, read: impl Fn(&[u8]) -> Option<(T, usize)>) -> Result<Option<(T, u64)>> {
+fn grow<T>(
+    src: &dyn Source,
+    budget: &Budget,
+    at: u64,
+    most: usize,
+    read: impl Fn(&[u8]) -> Option<(T, usize)>,
+) -> Result<Option<(T, u64)>> {
     let left = src.len().saturating_sub(at);
     let mut want = 4096usize;
     loop {
         let len = want.min(most).min(usize::try_from(left).unwrap_or(usize::MAX));
+        budget.take(len as u64)?;
         let bytes = read_range(src, at, len)?;
         let whole = len as u64 == left;
         // What touches the end of what was read may go on past it.
@@ -66,16 +111,29 @@ impl<'s> Head<'s> {
     pub(crate) fn read(src: &'s dyn Source) -> Result<Self> {
         let first = read_range(src, 0, src.len().min(1024) as usize)?;
         let base = first.windows(5).position(|w| w == b"%PDF-").ok_or(Error::NotAPdf)? as u64;
-        let mut head = Self { src, table: HashMap::new(), trailer: Dict::new(), base, packed: RefCell::default() };
+        let mut head = Self { src, table: HashMap::new(), trailer: Dict::new(), base, packed: RefCell::default(), budget: Budget::new() };
         let sound = match head.tables() {
-            Err(e @ (Error::Io(_) | Error::Encrypted)) => return Err(e),
+            Err(e @ (Error::Io(_) | Error::Encrypted | Error::TooLong)) => return Err(e),
             r => r.is_ok() && head.root().is_some(),
         };
         if !sound {
             head.rebuild()?;
         }
         head.unlocked()?;
+        head.in_time()?;
         Ok(head)
+    }
+
+    /// Whether the work so far was within what it may be. Much of what can't be read is left out and the rest goes on; that must
+    /// not hide that everything after some point was left out.
+    pub(crate) fn in_time(&self) -> Result<()> {
+        if self.budget.left.get() == 0 { Err(Error::TooLong) } else { Ok(()) }
+    }
+
+    /// Another piece of work begins.
+    pub(crate) fn begin(&self) {
+        self.budget.left.set(MAX_WORK);
+        self.budget.until.set(Instant::now() + MAX_TIME);
     }
 
     fn unlocked(&self) -> Result<()> {
@@ -126,7 +184,7 @@ impl<'s> Head<'s> {
         if at >= self.src.len() {
             return Err(Error::Damaged);
         }
-        let plain = grow(self.src, at, MAX_TABLE, |bytes| {
+        let plain = grow(self.src, &self.budget, at, MAX_TABLE, |bytes| {
             let mut l = Lexer::new(bytes, 0);
             if !l.takes(b"xref") {
                 // Not one of these: nothing more to read for it.
@@ -203,7 +261,7 @@ impl<'s> Head<'s> {
         if at >= self.src.len() {
             return Ok(None);
         }
-        let got = grow(self.src, at, MAX_OBJECT, |bytes| {
+        let got = grow(self.src, &self.budget, at, MAX_OBJECT, |bytes| {
             let mut l = Lexer::new(bytes, 0);
             let n = l.number()?;
             l.number()?;
@@ -228,19 +286,25 @@ impl<'s> Head<'s> {
         Ok(Some((o, stream.map(|s| at + s))))
     }
 
-    /// A stream's bytes, unpacked, at most `most` of them.
-    fn unpack(&self, d: &Dict, at: u64, most: usize) -> Result<Vec<u8>> {
-        let len = match d.get("Length") {
+    /// How long a stream says it is.
+    fn length(&self, d: &Dict) -> Result<u64> {
+        Ok(match d.get("Length") {
             Some(Obj::Ref(n)) => match self.at_top(*n)? {
                 Some((Obj::Num(n), _)) if n >= 0.0 => n as u64,
                 _ => return Err(Error::Damaged),
             },
             Some(o) => o.whole().ok_or(Error::Damaged)?,
             None => return Err(Error::Damaged),
-        };
+        })
+    }
+
+    /// A stream's bytes, unpacked, at most `most` of them.
+    fn unpack(&self, d: &Dict, at: u64, most: usize) -> Result<Vec<u8>> {
+        let len = self.length(d)?;
         if len > most as u64 {
             return Err(Error::TooBig);
         }
+        self.budget.take(len)?;
         let raw = read_range(self.src, at, len as usize)?;
         let filters: Vec<&str> = match d.get("Filter") {
             None | Some(Obj::Null) => vec![],
@@ -258,6 +322,7 @@ impl<'s> Head<'s> {
                     Err(e) if e.output.len() >= most => return Err(Error::TooBig),
                     Err(_) => return Err(Error::Damaged),
                 };
+                self.budget.take(out.len() as u64)?;
                 let parms = match d.get("DecodeParms") {
                     Some(Obj::List(l)) => l.first().and_then(Obj::dict),
                     Some(o) => o.dict(),
@@ -280,6 +345,94 @@ impl<'s> Head<'s> {
             Some(Where::At(at)) => self.object_at(*at, Some(number)),
             _ => Ok(None),
         }
+    }
+
+    /// Bytes of the file, as they are.
+    pub(crate) fn bytes(&self, at: u64, len: u64) -> Result<Vec<u8>> {
+        self.budget.take(len)?;
+        read_range(self.src, at, usize::try_from(len).map_err(|_| Error::TooBig)?)
+    }
+
+    /// Whether the file has an object of this number.
+    pub(crate) fn has(&self, number: u32) -> bool {
+        self.table.contains_key(&number)
+    }
+
+    /// The number of the document's catalogue.
+    pub(crate) fn root_number(&self) -> Option<u32> {
+        if let Some(Obj::Ref(n)) = self.trailer.get("Root") { Some(*n) } else { None }
+    }
+
+    /// An object as it is written, to be put in another file: none for one that isn't there or can't be read. A stream longer
+    /// than `most` is [`Error::TooBig`]; its bytes are not read.
+    pub(crate) fn raw(&self, number: u32, most: u64) -> Result<Option<Raw>> {
+        let at = match self.table.get(&number) {
+            Some(Where::At(at)) if *at < self.src.len() => *at,
+            Some(Where::In(stream)) => {
+                let p = match self.packed(*stream) {
+                    Ok(p) => p,
+                    Err(e @ (Error::Io(_) | Error::TooLong)) => return Err(e),
+                    Err(_) => return Ok(None),
+                };
+                let Some(at) = p.1.get(&number) else { return Ok(None) };
+                return Ok(self.unpacked(&p.0, *at)?.map(|(is, written)| Raw { generation: 0, is, written, stream: None }));
+            }
+            _ => return Ok(None),
+        };
+        let got = grow(self.src, &self.budget, at, MAX_OBJECT, |bytes| {
+            let mut l = Lexer::new(bytes, 0);
+            let (n, generation) = (l.number()?, l.number()?);
+            if !l.takes(b"obj") {
+                return None;
+            }
+            let from = l.at;
+            let is = l.object()?;
+            let written = bytes[from..l.at].to_vec();
+            let stream = l.takes(b"stream").then(|| {
+                match (bytes.get(l.at), bytes.get(l.at + 1)) {
+                    (Some(b'\r'), Some(b'\n')) => l.at += 2,
+                    (Some(b'\r' | b'\n'), _) => l.at += 1,
+                    _ => {}
+                }
+                l.at as u64
+            });
+            Some(((n, generation, is, written, stream), l.at))
+        })?;
+        let Some(((n, generation, is, written, stream), _)) = got else { return Ok(None) };
+        if n != u64::from(number) {
+            return Ok(None);
+        }
+        let stream = match (stream, &is) {
+            (Some(s), Obj::Dict(d)) => Some((at + s, self.stream_length(d, at + s, most)?)),
+            _ => None,
+        };
+        Ok(Some(Raw { generation: u16::try_from(generation).unwrap_or(0), is, written, stream }))
+    }
+
+    /// How long the stream at `at` is: what it says, when its end is there, and up to its end when it isn't.
+    fn stream_length(&self, d: &Dict, at: u64, most: u64) -> Result<u64> {
+        const END: &[u8] = b"endstream";
+        let left = self.src.len().saturating_sub(at);
+        match self.length(d) {
+            Err(e @ (Error::Io(_) | Error::TooLong)) => return Err(e),
+            Ok(n) if n <= left => {
+                let after = self.bytes(at + n, (left - n).min(32))?;
+                if Lexer::new(&after, 0).word().starts_with(END) {
+                    return if n > most { Err(Error::TooBig) } else { Ok(n) };
+                }
+            }
+            _ => {}
+        }
+        let mut from = 0;
+        while from < left && from <= most {
+            // A part goes on into the next, for an end that is on both sides of it.
+            let part = self.bytes(at + from, (left - from).min((1 << 20) + END.len() as u64))?;
+            if let Some(i) = find(&part, END, 0) {
+                return Ok(from + i as u64);
+            }
+            from += 1 << 20;
+        }
+        Err(if from > most { Error::TooBig } else { Error::Damaged })
     }
 
     fn packed(&self, stream: u32) -> Result<Packed> {
@@ -307,21 +460,36 @@ impl<'s> Head<'s> {
         Ok(p)
     }
 
+    /// An object in an unpacked stream, and how it is written.
+    fn unpacked(&self, data: &[u8], at: usize) -> Result<Option<(Obj, Vec<u8>)>> {
+        let Some(rest) = data.get(at..) else { return Ok(None) };
+        let rest = &rest[..rest.len().min(MAX_OBJECT)];
+        let mut l = Lexer::new(rest, 0);
+        let o = l.object();
+        self.budget.take(l.at as u64)?;
+        if let Some(o) = o {
+            return Ok(Some((o, rest[..l.at].to_vec())));
+        }
+        if at + rest.len() < data.len() || l.at < rest.len() {
+            return Ok(None);
+        }
+        // The last object has nothing after it: a blank ends it.
+        let mut written = rest.to_vec();
+        written.push(b' ');
+        self.budget.take(written.len() as u64)?;
+        Ok(Lexer::new(&written, 0).object().map(|o| (o, written)))
+    }
+
     /// An object by its number: nothing for one that isn't there or can't be read.
     fn get(&self, number: u32) -> Result<(Obj, Option<u64>)> {
         let got = match self.table.get(&number) {
             Some(Where::At(at)) => self.object_at(*at, Some(number))?,
             Some(Where::In(stream)) => match self.packed(*stream) {
-                Ok(p) => p.1.get(&number).and_then(|at| {
-                    // The last object has nothing after it: a blank ends it.
-                    let mut l = Lexer::new(&p.0, *at);
-                    l.object().or_else(|| {
-                        let mut with = p.0.get(*at..)?.to_vec();
-                        with.push(b' ');
-                        Lexer::new(&with, 0).object()
-                    })
-                }),
-                Err(e @ Error::Io(_)) => return Err(e),
+                Ok(p) => match p.1.get(&number) {
+                    Some(at) => self.unpacked(&p.0, *at)?.map(|(o, _)| o),
+                    None => None,
+                },
+                Err(e @ (Error::Io(_) | Error::TooLong)) => return Err(e),
                 Err(_) => None,
             }
             .map(|o| (o, None)),
@@ -380,39 +548,57 @@ impl<'s> Head<'s> {
         if self.src.len() > MAX_REBUILD {
             return Err(Error::Damaged);
         }
+        self.budget.take(self.src.len())?;
         let all = read_all(self.src, MAX_REBUILD)?;
+        // Each object is read by itself, so a bracket that is never closed isn't followed to the end of the file each time.
+        let object = |from: usize| {
+            let mut l = Lexer::new(&all[from..all.len().min(from + MAX_OBJECT)], 0);
+            let o = l.object();
+            self.budget.take(l.at as u64).map(|()| o)
+        };
         self.table.clear();
         self.packed.borrow_mut().clear();
         self.trailer.clear();
-        let mut streams = vec![];
+        let (mut found, mut trailer) = (HashMap::new(), Dict::new());
+        let mut streams = BTreeSet::new();
         let mut root = None;
         let mut from = 0;
+        let mut count = 0;
         while let Some(i) = find(&all, b"obj", from) {
             from = i + 3;
             let Some((number, at)) = header(&all, i) else { continue };
-            if self.table.len() >= MAX_OBJECTS {
+            // A number that comes again counts again.
+            count += 1;
+            if count > MAX_OBJECTS {
                 return Err(Error::TooBig);
             }
             // The one written last stands.
-            self.table.insert(number, Where::At(at as u64));
-            let Some(Obj::Dict(d)) = Lexer::new(&all, i + 3).object() else { continue };
+            found.insert(number, Where::At(at as u64));
+            let Some(Obj::Dict(d)) = object(i + 3)? else { continue };
             match d.get("Type").and_then(Obj::name) {
-                Some("ObjStm") => streams.push(number),
+                Some("ObjStm") => drop(streams.insert(number)),
                 Some("Catalog") => root = Some(number),
-                Some("XRef") => self.keep(d),
+                Some("XRef") => keep(&mut trailer, &d),
                 _ => {}
             }
         }
         from = 0;
         while let Some(i) = find(&all, b"trailer", from) {
             from = i + 7;
-            if let Some(Obj::Dict(d)) = Lexer::new(&all, from).object() {
-                self.keep(d);
+            if let Some(Obj::Dict(d)) = object(from)? {
+                keep(&mut trailer, &d);
             }
         }
+        self.table = found;
+        self.trailer = trailer;
         self.unlocked()?;
         for s in streams {
-            let Ok(p) = self.packed(s) else { continue };
+            let p = match self.packed(s) {
+                Ok(p) => p,
+                Err(e @ (Error::Io(_) | Error::TooLong)) => return Err(e),
+                Err(_) => continue,
+            };
+            self.budget.take(p.1.len() as u64 * 16)?;
             for n in p.1.keys() {
                 self.put(u64::from(*n), Where::In(s))?;
             }
@@ -429,13 +615,13 @@ impl<'s> Head<'s> {
         }
         self.root().map(drop).ok_or(Error::Damaged)
     }
+}
 
-    /// Lays a later trailer over an earlier one.
-    fn keep(&mut self, d: Dict) {
-        for key in ["Root", "Info", "Encrypt"] {
-            if let Some(v) = d.get(key) {
-                self.trailer.insert(key.to_owned(), v.clone());
-            }
+/// Lays a later trailer over an earlier one.
+fn keep(trailer: &mut Dict, d: &Dict) {
+    for key in ["Root", "Info", "Encrypt"] {
+        if let Some(v) = d.get(key) {
+            trailer.insert(key.to_owned(), v.clone());
         }
     }
 }
@@ -499,4 +685,64 @@ fn rows(data: &[u8], columns: u64, colours: u64, bits: u64) -> Result<Vec<u8>> {
         above = line;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ROOT: &str = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n";
+
+    /// A damaged file: no table, so it is mended from its objects.
+    fn damaged(rest: &str) -> Vec<u8> {
+        format!("%PDF-1.7\n{ROOT}{rest}").into_bytes()
+    }
+
+    /// Opens it, and says how long that took.
+    fn timed(f: &[u8]) -> (Result<()>, std::time::Duration) {
+        let began = Instant::now();
+        (Head::read(&f).map(drop), began.elapsed())
+    }
+
+    #[test]
+    fn a_damaged_file_is_mended() {
+        let f = damaged("2 0 obj\n<< /Type /Pages /Kids [] /Count 7 >>\nendobj\n");
+        let head = Head::read(&f).unwrap();
+        let pages = head.dict(&head.root().unwrap(), "Pages").unwrap();
+        assert_eq!(pages["Count"], Obj::Num(7.0), "the one written last stands");
+    }
+
+    #[test]
+    fn mending_ends_in_time() {
+        let most = MAX_TIME + std::time::Duration::from_secs(5);
+        for (what, piece) in [
+            ("brackets that never close", "3 0 obj ["),
+            ("strings that never end", "3 0 obj (a"),
+            ("the same number over and over", "3 0 obj << /A 1 >>\n"),
+            ("trailers that never close", "trailer << /Root [ "),
+            ("packed objects that are the same stream", "3 0 obj << /Type /ObjStm /N 9 /First 9 /Length 9 >> stream\n"),
+            ("only the word", "obj"),
+        ] {
+            let f = damaged(&piece.repeat((24 << 20) / piece.len()));
+            let (_, took) = timed(&f);
+            assert!(took < most, "{what}: {took:?}");
+        }
+    }
+
+    #[test]
+    fn numbers_that_come_again_are_counted() {
+        let f = damaged(&"3 0 obj 1 ".repeat(MAX_OBJECTS + 1));
+        assert_eq!(timed(&f).0, Err(Error::TooBig));
+    }
+
+    #[test]
+    fn work_that_is_spent_stays_spent_until_the_next_begins() {
+        let f = damaged("");
+        let head = Head::read(&f).unwrap();
+        assert_eq!(head.budget.take(MAX_WORK), Err(Error::TooLong));
+        assert_eq!(head.in_time(), Err(Error::TooLong));
+        assert_eq!(head.bytes(0, 1), Err(Error::TooLong));
+        head.begin();
+        assert!(head.bytes(0, 1).is_ok());
+    }
 }

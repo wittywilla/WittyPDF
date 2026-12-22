@@ -82,7 +82,7 @@ const MIGRATIONS: &[&str] = &[
 	   json TEXT NOT NULL,
 	   at INTEGER NOT NULL);
 	 CREATE INDEX definitions_at ON definitions(at);",
-    // Ids of books are the server's own text: a number on one, a name on another.
+    // Ids of books are the host's own text: a number on one, a name on another.
     "CREATE TABLE annotations_text (
 	   id INTEGER PRIMARY KEY AUTOINCREMENT,
 	   user_id TEXT NOT NULL,
@@ -115,6 +115,12 @@ const MIGRATIONS: &[&str] = &[
 	   size INTEGER NOT NULL,
 	   changed TEXT NOT NULL,
 	   sha256 TEXT NOT NULL) WITHOUT ROWID;",
+    // What moves to another computer goes by an id that isn't this database's own, and by when it last changed (`kept`).
+    "ALTER TABLE annotations ADD COLUMN uid TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE annotations ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE annotations ADD COLUMN more TEXT NOT NULL DEFAULT '';
+	 UPDATE annotations SET uid = lower(hex(randomblob(16))), changed = created;
+	 CREATE UNIQUE INDEX annotations_uid ON annotations(user_id, item_id, uid);",
 ];
 
 fn note(r: &rusqlite::Row) -> rusqlite::Result<Note> {
@@ -133,8 +139,8 @@ fn note(r: &rusqlite::Row) -> rusqlite::Result<Note> {
     })
 }
 
-const INSERT: &str = "INSERT INTO annotations(user_id, item_id, kind, chapter, pos, quote, prefix, suffix, color, note, data, created)
-     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+const INSERT: &str = "INSERT INTO annotations(user_id, item_id, kind, chapter, pos, quote, prefix, suffix, color, note, data, created,
+     changed, uid) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, lower(hex(randomblob(16))))";
 
 /// The database.
 pub struct Db {
@@ -168,7 +174,7 @@ impl Db {
         Ok(db)
     }
 
-    fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
         // A panic while holding it leaves the database itself sound.
         self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -248,7 +254,7 @@ impl Db {
         if on_book(&tx, user, item)? >= MOST_NOTES || in_all(&tx, user)? >= MOST_PER_PERSON {
             return Err(Error::Full);
         }
-        insert(&tx, user, item, n, created)?;
+        insert(&tx, user, item, n, created, created)?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(Note { id, created, ..n.clone() })
@@ -271,7 +277,7 @@ impl Db {
         let mut added = 0;
         for n in fresh(have, notes).into_iter().take(room) {
             let made = if n.created > 0 { n.created.min(now) } else { now };
-            insert(&tx, user, item, &n, made)?;
+            insert(&tx, user, item, &n, made, now)?;
             added += 1;
         }
         tx.commit()?;
@@ -281,8 +287,8 @@ impl Db {
     /// Changes a note's colour and words, whichever is given: nothing else of a note changes.
     pub fn update(&self, user: &str, item: &str, id: i64, colour: Option<&str>, words: Option<&str>) -> Result<(), Error> {
         let n = self.c().execute(
-            "UPDATE annotations SET color = COALESCE(?, color), note = COALESCE(?, note) WHERE id = ? AND user_id = ? AND item_id = ?",
-            params![colour, words, id, user, item],
+            "UPDATE annotations SET color = COALESCE(?, color), note = COALESCE(?, note), changed = ? WHERE id = ? AND user_id = ? AND item_id = ?",
+            params![colour, words, (self.now)(), id, user, item],
         )?;
         if n == 0 { Err(Error::NotFound) } else { Ok(()) }
     }
@@ -414,18 +420,18 @@ impl Db {
     }
 }
 
-fn on_book(tx: &rusqlite::Transaction<'_>, user: &str, item: &str) -> rusqlite::Result<usize> {
+pub(crate) fn on_book(tx: &rusqlite::Transaction<'_>, user: &str, item: &str) -> rusqlite::Result<usize> {
     tx.query_row("SELECT COUNT(*) FROM annotations WHERE user_id = ? AND item_id = ?", params![user, item], |r| r.get::<_, i64>(0))
         .map(|n| n as usize)
 }
 
-fn in_all(tx: &rusqlite::Transaction<'_>, user: &str) -> rusqlite::Result<usize> {
+pub(crate) fn in_all(tx: &rusqlite::Transaction<'_>, user: &str) -> rusqlite::Result<usize> {
     tx.query_row("SELECT COUNT(*) FROM annotations WHERE user_id = ?", [user], |r| r.get::<_, i64>(0)).map(|n| n as usize)
 }
 
-fn insert(tx: &rusqlite::Transaction<'_>, user: &str, item: &str, n: &Note, created: i64) -> rusqlite::Result<()> {
+fn insert(tx: &rusqlite::Transaction<'_>, user: &str, item: &str, n: &Note, created: i64, changed: i64) -> rusqlite::Result<()> {
     tx.prepare_cached(INSERT)?
-        .execute(params![user, item, n.kind, n.chapter, n.pos, n.quote, n.prefix, n.suffix, n.color, n.note, n.data, created])?;
+        .execute(params![user, item, n.kind, n.chapter, n.pos, n.quote, n.prefix, n.suffix, n.color, n.note, n.data, created, changed])?;
     Ok(())
 }
 

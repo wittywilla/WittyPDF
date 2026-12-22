@@ -1,20 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 WittyWilla and contributors */
-/* The look of the reader view. It is built on the view tokens the bridge sets on :root (--surface, --text,
-   --accent, ...: witty.js sets them from the app's theme), so the app's themes restyle it. WittyInk's kit and
-   pdf.css use older names (--bg-2, --fg, --accent-fg, ...); they are the tokens here. The values on the first
-   line are only for a page opened with no host. */
+/* The look of the reader view is the app's: the bridge sets the view tokens on :root from the app's theme (witty.js),
+   and WittyInk's kit.css makes everything else of them. These values are only for a page opened with no host. */
 :root {
   --surface: #0f1115; --surface-raised: #171a21; --text: #e8eaf0; --text-muted: #a9afbd; --accent: #8b6cff; --on-accent: #fff;
   --border: rgba(255, 255, 255, 0.12); --field: #1f232c; --danger: #ff5c6c; --focus: #8b6cff; --radius: 8px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
-:root {
-  --bg: var(--surface); --bg-2: var(--surface-raised); --bg-3: var(--field); --bg-4: var(--border);
-  --fg: var(--text); --fg-2: var(--text-muted); --fg-3: var(--text-muted);
-  --accent-2: var(--accent); --accent-fg: var(--on-accent); --accent-text: var(--accent);
-}
 html, body, #root { height: 100%; }
 body { overflow: hidden; }
-:focus-visible { outline-color: var(--focus); }
-.btn, .seg, .input, .select { border-radius: var(--radius); }

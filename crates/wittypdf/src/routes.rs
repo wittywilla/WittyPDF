@@ -10,7 +10,8 @@ use crate::define::{self, Dictionary, Online};
 use crate::host::{ClientHost, Hosting};
 use crate::model::{Fail, MAX_SETTINGS};
 use crate::notes;
-use crate::scan::Work;
+use crate::pages;
+use crate::scan::{self, Work};
 use crate::sources::{Shelves, escape};
 use crate::state::State;
 use bytes::Bytes;
@@ -23,15 +24,22 @@ use witty::{
     web::{BodyStream, IntoResponse, Path, Query, Response, Router, StatusCode, get, header, put},
 };
 use witty_pdf::ink::file::MOST_FILE;
+use witty_pdf::kept::MOST_KEPT;
 use witty_pdf::store::Db;
 
 /// Every route, as `api.json` names them: the method, the path and the operation.
 #[cfg(test)]
 pub const ROUTES: &[(&str, &str, &str)] = &[
+    ("GET", "/reader/{item}/info", "readerInfo"),
+    ("GET", "/reader/{item}/pages/{n}", "readerPage"),
+    ("GET", "/reader/{item}/pages/{n}/words", "readerWords"),
+    ("GET", "/reader/{item}/chapter", "readerChapter"),
+    ("GET", "/reader/{item}/search", "readerSearch"),
     ("GET", "/reader/{item}/annotations", "listAnnotations"),
     ("POST", "/reader/{item}/annotations", "addAnnotation"),
     ("PUT", "/reader/{item}/annotations/{id}", "updateAnnotation"),
     ("DELETE", "/reader/{item}/annotations/{id}", "removeAnnotation"),
+    ("GET", "/reader/{item}/check", "checkBook"),
     ("GET", "/reader/{item}/notes.md", "exportNotes"),
     ("GET", "/reader/{item}/notes.json", "saveNotesFile"),
     ("POST", "/reader/{item}/notes.json", "addNotesFile"),
@@ -40,6 +48,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/reader/settings", "getReaderSettings"),
     ("PUT", "/reader/settings", "putReaderSettings"),
     ("GET", "/reader/define", "define"),
+    ("GET", "/kept", "exportKept"),
+    ("POST", "/kept", "importKept"),
 ];
 
 /// The choices `settings.json` has, which the server keeps and its settings page draws: the reader
@@ -54,12 +64,14 @@ pub struct App {
     pub work: Work,
     /// The shelves people have open.
     pub shelves: Shelves,
+    /// The book whose pages were asked for last.
+    pub last: pages::Last,
 }
 
 impl App {
     /// An app over the module's data folder.
     pub fn new(state: State) -> Self {
-        Self { state, work: Work::default(), shelves: Shelves::default() }
+        Self { state, work: Work::default(), shelves: Shelves::default(), last: pages::Last::default() }
     }
 }
 
@@ -234,21 +246,80 @@ async fn save_notes_file(witty::web::State(app): AppState, cx: Cx, Path(item): P
     Ok(as_file(notes::save_file(&app, &host(&cx), cx.host(), user, &item).await?, "application/json"))
 }
 
-async fn add_notes_file(
-    witty::web::State(app): AppState,
-    cx: Cx,
-    Path(item): Path<String>,
-    mut body: BodyStream,
-) -> Result<Response, Fail> {
-    let user = who_of(cx.person())?;
-    // Read by its pieces: a whole body is only taken up to 2 MB. One byte over the most is refused as too large.
+/// A body read by its pieces: as `Bytes` it is only taken up to 2 MB. It ends over `most`, for the reader to refuse it as too large.
+async fn whole(mut body: BodyStream, most: usize) -> Result<Vec<u8>, Fail> {
     let mut text = Vec::new();
-    while text.len() <= MOST_FILE
+    while text.len() <= most
         && let Some(piece) = body.next().await
     {
         text.extend_from_slice(&piece.map_err(|_| Fail::bad("the file didn't arrive whole"))?);
     }
+    Ok(text)
+}
+
+async fn add_notes_file(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>, body: BodyStream) -> Result<Response, Fail> {
+    let user = who_of(cx.person())?;
+    let text = whole(body, MOST_FILE).await?;
     Ok(reply(200, &notes::add_file(&app, &host(&cx), cx.host(), user, &item, &text).await?))
+}
+
+/// A value of an address's query.
+fn asked(q: Vec<(String, String)>, name: &str) -> Option<String> {
+    q.into_iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+
+type Asked = Query<Vec<(String, String)>>;
+
+async fn reader_info(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>) -> Result<Response, Fail> {
+    who_of(cx.person())?;
+    Ok(reply(200, &pages::info(&app, &host(&cx), &item).await?))
+}
+
+async fn reader_page(
+    witty::web::State(app): AppState,
+    cx: Cx,
+    Path((item, n)): Path<(String, usize)>,
+    Query(q): Asked,
+) -> Result<Response, Fail> {
+    who_of(cx.person())?;
+    let width = pages::width(asked(q, "width").as_deref())?;
+    let h = [(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")];
+    Ok((StatusCode::OK, h, pages::page(&app, &host(&cx), &item, n, width).await?).into_response())
+}
+
+async fn reader_words(
+    witty::web::State(app): AppState,
+    cx: Cx,
+    Path((item, n)): Path<(String, usize)>,
+    Query(q): Asked,
+) -> Result<Response, Fail> {
+    who_of(cx.person())?;
+    let from = asked(q, "from").map_or(Ok(0), |f| f.parse()).map_err(|_| Fail::bad("from is a word's number"))?;
+    Ok(reply(200, &pages::words(&app, &host(&cx), &item, n, from).await?))
+}
+
+async fn reader_chapter() -> Fail {
+    Fail::new(409, "WM4016", "a PDF has pages, not chapters")
+}
+
+async fn reader_search(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>, Query(q): Asked) -> Result<Response, Fail> {
+    who_of(cx.person())?;
+    Ok(reply(200, &pages::search(&app, &host(&cx), &item, asked(q, "q").unwrap_or_default()).await?))
+}
+
+async fn check_book(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>) -> Result<Response, Fail> {
+    who_of(cx.person())?;
+    Ok(reply(200, &scan::check(&app.work, &host(&cx), &item).await?))
+}
+
+async fn export_kept(witty::web::State(app): AppState, cx: Cx) -> Result<Response, Fail> {
+    let text = notes::export_kept(&app, &host(&cx), who_of(cx.person())?).await?;
+    Ok((StatusCode::OK, [(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], text).into_response())
+}
+
+async fn import_kept(witty::web::State(app): AppState, cx: Cx, body: BodyStream) -> Result<Response, Fail> {
+    let user = who_of(cx.person())?;
+    Ok(reply(200, &notes::import_kept(&app, &host(&cx), user, &whole(body, MOST_KEPT).await?).await?))
 }
 
 async fn get_place(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>) -> Result<Response, Fail> {
@@ -281,12 +352,19 @@ async fn define_word(witty::web::State(app): AppState, cx: Cx, Query(q): Query<V
 /// The routes, over the module's state.
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
+        .route("/reader/{item}/info", get(reader_info))
+        .route("/reader/{item}/pages/{n}", get(reader_page))
+        .route("/reader/{item}/pages/{n}/words", get(reader_words))
+        .route("/reader/{item}/chapter", get(reader_chapter))
+        .route("/reader/{item}/search", get(reader_search))
         .route("/reader/{item}/annotations", get(list_annotations).post(add_annotation))
         .route("/reader/{item}/annotations/{id}", put(update_annotation).delete(delete_annotation))
+        .route("/reader/{item}/check", get(check_book))
         .route("/reader/{item}/notes.md", get(export_notes))
         .route("/reader/{item}/notes.json", get(save_notes_file).post(add_notes_file))
         .route("/reader/{item}/place", get(get_place).put(put_place))
         .route("/reader/settings", get(get_settings).put(put_settings))
         .route("/reader/define", get(define_word))
+        .route("/kept", get(export_kept).post(import_kept))
         .with_state(app)
 }

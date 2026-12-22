@@ -180,6 +180,29 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// The entries of the dictionary that comes next, each with where its value is written.
+    pub(crate) fn entries(&mut self) -> Option<Vec<(String, std::ops::Range<usize>)>> {
+        self.skip();
+        if !self.data.get(self.at..)?.starts_with(b"<<") {
+            return None;
+        }
+        self.at += 2;
+        let mut out = vec![];
+        loop {
+            self.skip();
+            match self.peek()? {
+                b'/' => {
+                    let key = self.name()?;
+                    self.skip();
+                    let from = self.at;
+                    self.nested(1)?;
+                    out.push((key, from..self.at));
+                }
+                _ => return Some(out),
+            }
+        }
+    }
+
     /// A number, a reference to an object, or a word.
     fn plain(&mut self) -> Option<Obj> {
         let word = std::str::from_utf8(self.word()).ok()?;

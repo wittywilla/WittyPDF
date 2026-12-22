@@ -17,6 +17,8 @@ pub enum Error {
     NotAPdf,
     /// The file is damaged: its table of objects or a part it needs doesn't add up.
     Damaged,
+    /// Reading it takes more work or time than any real file does ([`crate::limits::MAX_WORK`], [`crate::limits::MAX_TIME`]).
+    TooLong,
     /// The file uses something this crate does not read (a kind of compression).
     Unsupported,
     /// No such page.
@@ -26,7 +28,7 @@ pub enum Error {
 }
 
 impl Error {
-    /// A stable, lower-case code for logs and answers: `encrypted`, `too_big`, `not_a_pdf`, `damaged`,
+    /// A stable, lower-case code for logs and answers: `encrypted`, `too_big`, `not_a_pdf`, `damaged`, `too_long`,
     /// `unsupported`, `not_found`, `io`.
     pub fn code(&self) -> &'static str {
         match self {
@@ -34,6 +36,7 @@ impl Error {
             Error::TooBig => "too_big",
             Error::NotAPdf => "not_a_pdf",
             Error::Damaged => "damaged",
+            Error::TooLong => "too_long",
             Error::Unsupported => "unsupported",
             Error::NotFound => "not_found",
             Error::Io(_) => "io",
@@ -53,6 +56,7 @@ impl fmt::Display for Error {
             Error::TooBig => "this file is too large to open",
             Error::NotAPdf => "this isn't a PDF",
             Error::Damaged => "this file is damaged",
+            Error::TooLong => "this file takes too long to read, so it was given up; it may be damaged",
             Error::Unsupported => "this file uses something that isn't supported",
             Error::NotFound => "no such page in this file",
             Error::Io(_) => "the file could not be read",

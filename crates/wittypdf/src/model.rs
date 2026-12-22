@@ -28,9 +28,9 @@ impl Fail {
         Self { status, code, message: message.into() }
     }
 
-    /// Nobody is signed in.
+    /// Nobody asked.
     pub fn signed_out() -> Self {
-        Self::new(401, "PDF401", "sign in first")
+        Self::new(401, "PDF401", "nobody is asking")
     }
 
     /// Nothing there, or nothing the person may see.
@@ -46,6 +46,21 @@ impl Fail {
     /// The request is more than the route takes.
     pub fn too_big(message: impl Into<String>) -> Self {
         Self::new(413, "PDF413", message)
+    }
+
+    /// The file is locked: it is never opened here.
+    pub fn locked(message: impl Into<String>) -> Self {
+        Self::new(423, "PDF423", message)
+    }
+
+    /// A page took more time or memory than one may, or ended what drew it.
+    pub fn undrawn() -> Self {
+        Self::new(422, "PDF422", "this page can't be shown; the file may be damaged")
+    }
+
+    /// Others are being served first.
+    pub fn busy() -> Self {
+        Self::new(503, "PDF503", "too much is being read just now; try again in a moment")
     }
 
     /// There is already as much as may be kept.
@@ -70,9 +85,22 @@ impl Fail {
         match p.status {
             404 | 403 => Self::not_found(),
             // A setting the host refused (WM3002) is the person's to fix.
-            400 | 422 => Self::bad("the host didn't take that setting"),
+            400 | 422 => Self::bad("that setting wasn't taken"),
             _ => Self::failed(p),
         }
+    }
+}
+
+/// Why a document can't be read, for the person.
+pub fn refused(e: witty_pdf::Error) -> Fail {
+    use witty_pdf::Error as E;
+    match e {
+        E::Encrypted => Fail::locked(e.to_string()),
+        E::TooBig => Fail::too_big("this page is too large to be shown here"),
+        E::NotFound => Fail::not_found(),
+        E::Io(_) => Fail::failed(e),
+        E::TooLong => Fail::new(422, "PDF422", e.to_string()),
+        _ => Fail::new(422, "PDF422", "this file is damaged and can't be read"),
     }
 }
 

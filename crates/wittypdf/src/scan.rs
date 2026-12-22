@@ -5,18 +5,17 @@
 //! table and first objects, never the whole of it), and its first page, which becomes the item's poster.
 
 use crate::host::{FileId, FileRef, HostSource, Hosting, ItemInfo, Put};
-use crate::model::Fail;
+use crate::model::{Fail, refused};
+use crate::room::{Room, Rooms};
 use serde_json::Value;
 use tokio::sync::Semaphore;
 use witty::module::{Describe, Described, Identified, Identify};
-use witty_pdf::Document;
+use witty_pdf::draw::Job;
 use witty_pdf::formats::{BOOK_KIND, id_of, stem};
+use witty_pdf::{Buffered, Document};
 
-/// The largest file whose first page is drawn, in bytes: drawing one takes the whole file. A larger one has the shelf's
-/// own card.
-pub const MOST_DRAWN: u64 = 40 << 20;
 /// The largest poster the server takes, in bytes.
-pub const MOST_COVER: usize = 2_000_000;
+pub const MOST_COVER: u32 = 2_000_000;
 
 /// The file of an item that is a PDF.
 pub fn pdf_file(item: &ItemInfo) -> Option<&FileRef> {
@@ -39,19 +38,38 @@ pub fn identify(r: &Identify) -> Identified {
     }
 }
 
-/// Heavy work, one at a time, on a thread that may wait: a small server is never taken over by a large file.
-pub struct Work(Semaphore);
+/// How long work waits for its turn.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// Everything that reads a file, one at a time, on a thread that may wait: a small computer is never taken over by a large file.
+/// Each piece ends in time by itself: reading has [`witty_pdf::limits::MAX_WORK`] and [`witty_pdf::limits::MAX_TIME`], and
+/// drawing is done in a [`Room`], which is ended.
+pub struct Work {
+    turn: Semaphore,
+    rooms: Rooms,
+}
 
 impl Default for Work {
     fn default() -> Self {
-        Self(Semaphore::new(1))
+        Self::with(Rooms::default())
     }
 }
 
 impl Work {
+    /// Work whose pages are drawn in these rooms.
+    pub fn with(rooms: Rooms) -> Self {
+        Self { turn: Semaphore::new(1), rooms }
+    }
+
+    /// Does it when it is its turn, with a room to draw in.
+    pub async fn draw<T: Send + 'static>(&self, f: impl FnOnce(&mut Room) -> T + Send + 'static) -> Result<T, Fail> {
+        let mut room = self.rooms.room();
+        self.run(move || f(&mut room)).await
+    }
+
     /// Does it when it is its turn.
     pub async fn run<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Fail> {
-        let _turn = self.0.acquire().await.map_err(Fail::failed)?;
+        let _turn = tokio::time::timeout(WAIT, self.turn.acquire()).await.map_err(|_| Fail::busy())?.map_err(Fail::failed)?;
         tokio::task::spawn_blocking(f).await.map_err(Fail::failed)
     }
 }
@@ -68,6 +86,22 @@ pub async fn describe<H: Hosting>(work: &Work, host: &H, r: &Describe) -> Result
     Ok(Described { title: d.title, year: d.year, fields: d.fields })
 }
 
+/// GET /reader/{item}/check: whether the reader may open the book. One with a lock is refused here, before anything draws it,
+/// also when it would open without a password. A file whose table can't be read isn't refused: the reader mends more of
+/// those, and looks for a lock again itself.
+pub async fn check<H: Hosting>(work: &Work, host: &H, item: &str) -> Result<Value, Fail> {
+    let item = crate::notes::item_id(item)?;
+    host.visible(item).await?;
+    let it = host.item(item).await?;
+    let file = pdf_file(&it).ok_or_else(Fail::not_found)?;
+    let source = HostSource::new(host.clone(), FileId { item: it.id.clone(), index: file.index, scan: None }, file.size);
+    match work.run(move || witty_pdf::check(&source)).await? {
+        Err(e) if e.is_locked() => Err(Fail::locked(e.to_string())),
+        Err(e @ witty_pdf::Error::Io(_)) => Err(Fail::failed(e)),
+        _ => Ok(serde_json::json!({})),
+    }
+}
+
 /// What came of looking for a cover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cover {
@@ -77,7 +111,7 @@ pub enum Cover {
     NotMine,
     /// The item has a poster already.
     HasPoster,
-    /// No page can be drawn: the file is locked, damaged or over [`MOST_DRAWN`].
+    /// No page can be drawn: the file is locked, damaged or too large.
     None,
     /// An administrator chose the item's picture: left alone.
     Kept,
@@ -92,11 +126,13 @@ pub async fn cover<H: Hosting>(work: &Work, host: &H, id: &str) -> Result<Cover,
     if it.has_poster {
         return Ok(Cover::HasPoster);
     }
-    if file.size > MOST_DRAWN {
-        return Ok(Cover::None);
-    }
-    let source = HostSource::new(host.clone(), FileId { item: it.id.clone(), index: file.index, scan: None }, file.size);
-    let drawn = work.run(move || Document::open_up_to(&source, MOST_DRAWN).and_then(|d| d.cover(MOST_COVER))).await?;
+    let source = Buffered::new(HostSource::new(host.clone(), FileId { item: it.id.clone(), index: file.index, scan: None }, file.size));
+    let drawn = work
+        .draw(move |room| {
+            let page = Document::open(&source).and_then(|d| d.excerpt(0, true)).map_err(refused)?;
+            room.ask(Job::Cover(MOST_COVER), page)
+        })
+        .await?;
     let Ok(jpeg) = drawn else { return Ok(Cover::None) };
     Ok(match host.put_poster(id, "image/jpeg", jpeg).await? {
         Put::Done => Cover::Set,

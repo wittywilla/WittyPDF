@@ -4,8 +4,16 @@
 //! Every limit of this crate, with its number. A real document is far below all of them; a crafted one costs no
 //! more than these allow.
 
-/// A file that is held whole ([`crate::Document`]), in bytes: long scans are hundreds of megabytes.
-pub const MAX_FILE: u64 = 1 << 30;
+/// What is read of a file for one page (its words, letters and pictures), in bytes. The file itself may be of any size: only
+/// one page of it is held.
+pub const MAX_PAGE: u64 = 32 << 20;
+/// How much one piece of work may read and go through of a file, in bytes: opening it (mending a damaged one too), or taking one
+/// page out of it. What is gone through twice counts twice, so a file made to be read for ever is given up.
+pub const MAX_WORK: u64 = 1 << 30;
+/// How long one piece of work may take.
+pub const MAX_TIME: std::time::Duration = std::time::Duration::from_secs(15);
+/// Objects one page may need.
+pub const MAX_PAGE_OBJECTS: usize = 50_000;
 /// The largest file a damaged table of objects is made again for, by reading all of it, in bytes.
 pub const MAX_REBUILD: u64 = 64 << 20;
 /// One object as it is written, in bytes.
@@ -32,6 +40,10 @@ pub const MAX_PAGES: usize = 200_000;
 pub const MAX_PICTURE: i64 = 24_000_000;
 /// The longest side of a page drawn as a picture, in pixels.
 pub const MAX_SIDE: u32 = 4096;
+/// The most pixels of a page drawn as a picture: a sheet of paper 2,400 across.
+pub const MAX_DRAWN: f32 = 8_000_000.0;
+/// Words of one page that say where they are.
+pub const MAX_WORDS: usize = 100_000;
 /// The text of one page, in bytes.
 pub const MAX_PAGE_TEXT: usize = 4 << 20;
 /// Characters of a search.

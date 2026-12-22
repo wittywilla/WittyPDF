@@ -4,7 +4,7 @@
 //! Where a PDF's bytes come from.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::error::{Error, Result};
 
@@ -92,6 +92,64 @@ impl<T: Source + ?Sized> Source for Arc<T> {
     }
 }
 
+/// How long a part [`Buffered`] keeps is, in bytes.
+const PART: u64 = 64 << 10;
+/// How many parts it keeps.
+const PARTS: usize = 32;
+
+/// A part, by where it begins, and its bytes.
+type Part = (u64, Vec<u8>);
+
+/// A source that keeps the parts read last, at most 2 MB of them: a page is many small objects near each other, and each read
+/// of a file that is far away is a call.
+pub struct Buffered<S> {
+    from: S,
+    /// The one used last is at the end.
+    parts: Mutex<Vec<Part>>,
+}
+
+impl<S: Source> Buffered<S> {
+    /// Keeps parts of `from`.
+    pub fn new(from: S) -> Self {
+        Self { from, parts: Mutex::default() }
+    }
+}
+
+impl<S: Source> Source for Buffered<S> {
+    fn len(&self) -> u64 {
+        self.from.len()
+    }
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        // A long read goes straight through.
+        if buf.len() as u64 >= PART || offset >= self.len() {
+            return self.from.read_at(offset, buf);
+        }
+        let start = offset - offset % PART;
+        let skip = (offset - start) as usize;
+        let mut parts = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let part = match parts.iter().position(|p| p.0 == start) {
+            Some(i) => parts.remove(i),
+            None => {
+                let mut bytes = vec![0; PART.min(self.len() - start) as usize];
+                let n = self.from.read_at(start, &mut bytes)?;
+                bytes.truncate(n);
+                (start, bytes)
+            }
+        };
+        let Some(rest) = part.1.get(skip..).filter(|r| !r.is_empty()) else {
+            // It gave less than it was asked for: the rest is asked for by itself.
+            return self.from.read_at(offset, buf);
+        };
+        let n = rest.len().min(buf.len());
+        buf[..n].copy_from_slice(&rest[..n]);
+        if parts.len() >= PARTS {
+            parts.remove(0);
+        }
+        parts.push(part);
+        Ok(n)
+    }
+}
+
 /// Reads exactly `len` bytes at `offset`, in calls of at most [`MAX_READ`] each. A source that ends
 /// early is a damaged file.
 pub(crate) fn read_range(src: &dyn Source, offset: u64, len: usize) -> Result<Vec<u8>> {
@@ -133,6 +191,7 @@ pub(crate) fn read_all(src: &dyn Source, limit: u64) -> Result<Vec<u8>> {
     let mut at = 0usize;
     while at < len {
         let want = (len - at).min(MAX_READ);
+        out.reserve_exact(want);
         out.resize(at + want, 0);
         let n = src.read_at(at as u64, &mut out[at..at + want]).map_err(Error::from)?;
         if n == 0 {

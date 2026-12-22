@@ -5,7 +5,8 @@
 
 use crate::error::Result;
 use crate::head::Head;
-use crate::limits::{MAX_CONTENTS, MAX_CONTENTS_DEPTH, MAX_DEPTH, MAX_PAGES};
+use crate::index::Index;
+use crate::limits::{MAX_CONTENTS, MAX_CONTENTS_DEPTH, MAX_DEPTH};
 use crate::object::{Dict, Obj, words};
 use crate::source::Source;
 use std::collections::{HashMap, HashSet};
@@ -23,10 +24,12 @@ pub struct Entry {
 
 /// The contents of a PDF, in order; none when it has none.
 pub fn contents(source: &dyn Source) -> Result<Vec<Entry>> {
-    of(&Head::read(source)?)
+    let head = Head::read(source)?;
+    of(&head, None)
 }
 
-pub(crate) fn of(head: &Head<'_>) -> Result<Vec<Entry>> {
+/// The contents, with the document's pages when they are known already.
+pub(crate) fn of(head: &Head<'_>, index: Option<&Index>) -> Result<Vec<Entry>> {
     let root = head.root().unwrap_or_default();
     let outline = head.dict(&root, "Outlines")?;
     if !outline.contains_key("First") {
@@ -34,7 +37,10 @@ pub(crate) fn of(head: &Head<'_>) -> Result<Vec<Entry>> {
     }
     let finder = Finder {
         head,
-        pages: pages(head, &root)?,
+        pages: match index {
+            Some(i) => i.numbers(),
+            None => Index::read(head)?.numbers(),
+        },
         named: head.dict(&root, "Dests")?,
         names: head.dict(&head.dict(&root, "Names")?, "Dests")?,
     };
@@ -60,30 +66,7 @@ pub(crate) fn of(head: &Head<'_>) -> Result<Vec<Entry>> {
             next.push((d.get("First").cloned(), level + 1));
         }
     }
-    Ok(out)
-}
-
-/// Every page's object number, with which page it is.
-fn pages(head: &Head<'_>, root: &Dict) -> Result<HashMap<u32, usize>> {
-    let mut out = HashMap::new();
-    let mut seen = HashSet::new();
-    let mut next = vec![root.get("Pages").cloned().unwrap_or_default()];
-    while let Some(o) = next.pop() {
-        let number = if let Obj::Ref(n) = o { Some(n) } else { None };
-        if number.is_some_and(|n| !seen.insert(n)) || seen.len() > MAX_PAGES * 2 {
-            continue;
-        }
-        let Obj::Dict(d) = head.follow(&o)? else { continue };
-        match head.value(&d, "Kids")? {
-            Obj::List(kids) => next.extend(kids.into_iter().rev()),
-            _ => {
-                let at = out.len();
-                if let Some(n) = number {
-                    out.insert(n, at);
-                }
-            }
-        }
-    }
+    head.in_time()?;
     Ok(out)
 }
 

@@ -42,7 +42,7 @@ The kit's pen tool and colour names stay on the device through `witty.storage` (
 | the app's dictionary (`/api/dictionary`) | `define.rs` (`api.dictionaryapi.dev` through the egress proxy; kept 30 days, 2000 words at most) |
 | the app's cleanup of a deleted person's notes | `state.rs` `heard` on `user.deleted` |
 
-Rust: `model.rs` (`Fail`, the settings' limits), `state.rs`, `host.rs` (the Host API as a trait, for tests, and `witty_ink::Features` over it), `notes.rs`, `scan.rs`, `sources.rs`, `define.rs`, `routes.rs` (`ROUTES`), `main.rs`.
+Rust: `model.rs` (`Fail`, the settings' limits), `state.rs`, `host.rs` (the Host API as a trait, for tests, and `witty_ink::Features` over it), `notes.rs`, `pages.rs`, `room.rs`, `scan.rs`, `sources.rs`, `define.rs`, `routes.rs` (`ROUTES`), `main.rs`.
 
 ## Limits
 
@@ -88,6 +88,6 @@ Rust: `model.rs` (`Fail`, the settings' limits), `state.rs`, `host.rs` (the Host
 
 ## Memory and CPU
 
-Measured before the scan and the covers were added; the manifest now allows 256 MB, since drawing a first page can need it.
+Measured before the scan and the covers were added; the manifest now allows 256 MB, since drawing a page can need it. Pages are drawn by the program run again (`room.rs`, `witty_pdf::draw`), which is given one page over its input, may hold 192 MB and ends a page after 10 seconds; the module counts it as its own. By count, not measured: a page's own part of the file is at most 32 MB, the picture on it at most 24 million pixels (72 MB in colour), and what is drawn at most 8 million (56 MB while it is packed). One page is drawn at a time. It is made to move into one of the host's closed rooms (`rooms.draw`) when the SDK has them: only `room.rs`'s `Open` changes.
 
 `witty test` at SDK `ac2013e` on the PC (Linux): main process 3.5 MB idle, 5.4 MB at most, of 8 MB (opt-level 3); 80 ms of CPU to start; 0.00% of a core idle. `main` is on demand and stops after two idle minutes. The process opens its database when the first route needs it.

@@ -191,7 +191,7 @@ pub(crate) fn book_of(it: &Item) -> Book {
         size: file.map_or(0, |f| f.size.max(0)),
         cover: it.pictures.as_ref().and_then(|p| p.poster.clone()).unwrap_or_default(),
         host_done: seen.is_some_and(|w| w.done),
-        host_begun: seen.is_some_and(|w| w.position.unwrap_or(0.0) > 0.0),
+        host_position: seen.and_then(|w| w.position).filter(|p| p.is_finite()).unwrap_or(0.0),
         host_at: seen.and_then(|w| w.at).map_or(0, |t| t.as_second()),
         ..Book::default()
     };
@@ -519,7 +519,7 @@ impl Shelf<'_> {
         let kept = self.shelves.find(self.who, "").and_then(|all| all.iter().find(|b| b.id == it.id).cloned());
         let mut book = book_of(&it);
         if let Some(k) = kept {
-            (book.host_done, book.host_begun, book.host_at) = (k.host_done, k.host_begun, k.host_at);
+            (book.host_done, book.host_position, book.host_at) = (k.host_done, k.host_position, k.host_at);
         }
         Ok(Some((book, place)))
     }

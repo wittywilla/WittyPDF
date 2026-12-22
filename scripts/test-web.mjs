@@ -77,11 +77,16 @@ test('every route the kit calls is one api.json documents, and every route has i
     assert.deepEqual([...block.matchAll(/(\w+):/g)].map((m) => m[1]).sort(), [...used].sort(), 'the kit calls the ids this module documents')
   }
   // The place is the view's own (web/place.ts), and Markdown is also a download for apps.
-  used = [...used, 'getPlace', 'putPlace', 'exportNotes']
+  used = [...used, 'getPlace', 'putPlace', 'exportNotes', 'checkBook']
+  // An app asks these to move what a person keeps.
+  used = [...used, 'exportKept', 'importKept']
+  // And these to draw the pages itself (book: true).
+  assert.equal(manifest.extends.readers[0].book, true)
+  used = [...used, 'readerInfo', 'readerPage', 'readerWords', 'readerChapter', 'readerSearch']
   for (const id of used) assert.ok(documented.has(id), `${id} is not in api.json`)
   for (const id of documented.keys()) assert.ok(used.includes(id), `${id} is in api.json and nothing calls it`)
   const paths = [...documented.values()].map((d) => d.path).sort()
-  assert.deepEqual(paths, ['/reader/define', '/reader/settings', '/reader/settings', '/reader/{item}/annotations', '/reader/{item}/annotations', '/reader/{item}/annotations/{id}', '/reader/{item}/annotations/{id}', '/reader/{item}/notes.json', '/reader/{item}/notes.json', '/reader/{item}/notes.md', '/reader/{item}/place', '/reader/{item}/place'])
+  assert.deepEqual(paths, ['/kept', '/kept', '/reader/define', '/reader/settings', '/reader/settings', '/reader/{item}/annotations', '/reader/{item}/annotations', '/reader/{item}/annotations/{id}', '/reader/{item}/annotations/{id}', '/reader/{item}/chapter', '/reader/{item}/check', '/reader/{item}/info', '/reader/{item}/notes.json', '/reader/{item}/notes.json', '/reader/{item}/notes.md', '/reader/{item}/pages/{n}', '/reader/{item}/pages/{n}/words', '/reader/{item}/place', '/reader/{item}/place', '/reader/{item}/search'])
   // The view is built on the kit's adapter and the SDK's reader host, copies of the SDK's own files.
   const read = text('web/app/read.tsx')
   assert.ok(read.includes('await readerHost(witty)') && read.includes('await adaptHost(witty'))
@@ -118,6 +123,14 @@ test('a PDF is opened untrusted: no scripts or forms, read in parts, from files 
   }
   assert.match(src, /workerSrc = new URL\('\.\/pdf\.worker\.min\.mjs', OWN\)/)
   assert.match(src, /new URL\('\.\/pdfjs\/', OWN\)/)
+  // A locked file is refused before pdf.js is given it, and once more if pdf.js finds a lock.
+  const view = text('web/app/read.tsx')
+  assert.ok(view.indexOf("call('checkBook'") > 0 && view.indexOf("call('checkBook'") < view.indexOf('await readerHost(witty)'), 'the module is asked first')
+  assert.match(src, /info\?\.EncryptFilterName\) throw/)
+  assert.ok(!/onPassword|password\s*:/.test(src), 'no password is ever asked for or given')
+  // A link leaves the document only by the question of OpenAddress.tsx, and nothing of a PDF's own actions runs.
+  assert.ok(!/\.open\(/.test(src) && !/getJSActions|hasJSActions|saveDocument|AnnotationLayer|location\s*=/.test(src))
+  assert.equal([...text('web/app/OpenAddress.tsx').matchAll(/host\.open\(/g)].length, 1)
   // The reader never reaches for what a view's frame doesn't have.
   assert.ok(!/sessionStorage|document\.cookie|window\.open\(|indexedDB/.test(src))
   // pdf.js 6.5 dropped isEvalSupported along with the code that compiled fonts with eval;
@@ -139,13 +152,16 @@ test('the look is built on the view tokens: every variable the styles use has a 
   const all = css.join('\n')
   const defined = new Set([...all.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]))
   const used = new Set([...all.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))
+  // Given by the components: a note's or an ink's own colour, and how deep a row of the contents is.
+  for (const name of ['--dot', '--depth']) defined.add(name)
   for (const name of used) assert.ok(defined.has(name), `${name} is used and never given a value`)
-  // The tokens the bridge sets are the base of the rest, and none of the old names is a fixed colour here.
+  // The tokens the bridge sets are the base of the rest: no sheet has a colour of its own, but for the paper a page is on.
   const view = text('web/app/view.css')
   for (const token of ['--surface', '--surface-raised', '--text', '--text-muted', '--accent', '--on-accent', '--border', '--field', '--danger', '--focus']) assert.ok(view.includes(token), token)
-  for (const alias of ['--bg:', '--bg-2:', '--bg-3:', '--bg-4:', '--fg:', '--fg-2:', '--fg-3:', '--accent-fg:', '--accent-text:']) {
-    const line = view.split('\n').find((l) => l.includes(alias) && l.includes('var(--'))
-    assert.ok(line, `${alias} is made of a token`)
+  for (const [i, sheet] of css.entries()) {
+    if (i === 0) continue
+    const own = sheet.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--paper: #[0-9a-f]+/g, '')
+    assert.deepEqual(own.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/gi) ?? [], [], `sheet ${i} has colours of its own`)
   }
 })
 

@@ -19,10 +19,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/build/pdf.mjs'
-import { centerline, cite, colorName, Define, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconContents, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, saveInk, laterSaver, NotesFiles, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
+import { centerline, cite, colorName, Define, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconClose, IconContents, IconDown, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, roveKey, saveInk, laterSaver, NotesFiles, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
 import './pdf.css'
+import { linkName, linksOf, nearest, webAddress, wordsUnder, type Link, type Spot } from './links'
+import { OpenAddress } from './OpenAddress'
 import { pdfKey } from './pdfKeys'
 import { loadPrefs, toSettings, type Prefs } from './prefs'
+import { onRemote } from './remote'
 import { textUnder } from './snap'
 import { whenVoices } from './speech'
 
@@ -45,7 +48,7 @@ const ASSETS = new URL('./pdfjs/', OWN).href
 // The reader host of the kit (adaptHost), and the device the view runs on (read.tsx adds it).
 type Host = ReturnType<typeof useHost> & { device?: string; finished?(done: boolean): void }
 
-/** Why a document isn't open: the server's problem, or `password` and `unreadable` for what pdf.js found. */
+/** Why a document isn't open: the app's problem, or `password` and `unreadable` for what pdf.js found. */
 export type Problem = { message?: string; code?: string; status?: number; fix?: string }
 
 type Size = { w: number; h: number } // a page in PDF points
@@ -83,20 +86,25 @@ type PageProps = {
   boxes: { a: Ann; b: Box }[]; strokes: { a: Ann; s: Stroke }[]; dark: boolean; bookmarked: boolean; mark: string; active: number
   onSize: (i: number, s: Size) => void
   onBad: (e: unknown) => void
+  find: (dest: any) => Promise<Spot | null>
+  onLink: (l: Link) => void
 }
 
-const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, strokes, dark, bookmarked, mark, active, onSize, onBad }: PageProps) {
+const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, strokes, dark, bookmarked, mark, active, onSize, onBad, find, onLink }: PageProps) {
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const text = useRef<HTMLDivElement | null>(null)
   const drawn = useRef(false)
   const [bad, setBad] = useState(false) // the page can't be drawn
   const [tries, setTries] = useState(0)
+  const [links, setLinks] = useState<Link[]>([])
+  const [names, setNames] = useState<Record<string, string>>({})
   const [laid, setLaid] = useState(0) // counts the times the text layer was made, so the marks are made again
   useEffect(() => {
     if (!draw) {
       // Off screen: give the memory back.
       if (canvas.current) { canvas.current.width = 0; canvas.current.height = 0 }
       if (text.current) text.current.replaceChildren()
+      setLinks((l) => (l.length ? [] : l))
       // And pdf.js's own copy of the page (its drawing list and fonts), kept for every page
       // seen until the document closes otherwise. It is made again if the page comes back. Only a
       // page that was drawn: asking for the others would fetch every page of a long document.
@@ -108,6 +116,11 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
     let gone = false
     drawn.current = true
     setBad(false)
+    // Its links, for a page that is on show. A page whose links can't be read has none.
+    doc.getPage(index + 1).then(async (page: PDFPageProxy) => {
+      const l = await linksOf(await page.getAnnotations({ intent: 'display' }), index, doc.numPages, page.getViewport({ scale: 1 }), find)
+      if (!gone) setLinks(l)
+    }).catch(() => {})
     // A damaged page says so and leaves the rest of the document readable.
     const failed = (e: unknown) => { if (!gone && (e as Error)?.name !== 'RenderingCancelledException') { setBad(true); onBad(e) } }
     doc.getPage(index + 1).then(async (page: PDFPageProxy) => {
@@ -128,6 +141,12 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
     }).catch(failed)
     return () => { gone = true; task?.cancel(); layer?.cancel() }
   }, [doc, index, scale, draw, tries]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Each link is named after the words under it, once they are there.
+  useEffect(() => {
+    const el = text.current?.parentElement
+    if (el && links.length) setNames(Object.fromEntries(links.map((l) => [l.key, linkName(wordsUnder(el, l.area), l.to)])))
+  }, [links, laid])
 
   // The search words stay marked on every drawn page, the hit being looked at more strongly. A hit is found in the
   // text of the whole page, as the search finds it, so one that runs from one text piece into the next is marked
@@ -160,7 +179,7 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
   }, [mark, active, laid])
 
   return (
-    <div className="pdf-page" data-page={index} style={{ width: size.w * scale, height: size.h * scale, ['--scale-factor' as any]: scale }}>
+    <div className="pdf-page" data-page={index} dir="ltr" tabIndex={-1} role="group" aria-label={`Page ${index + 1}`} style={{ width: size.w * scale, height: size.h * scale, ['--scale-factor' as any]: scale }}>
       <canvas ref={canvas} style={{ filter: FILTERS[theme] }} aria-hidden="true" />
       <div className="pdf-marks" aria-hidden="true">
         {boxes.map(({ a, b }, i) => (
@@ -172,6 +191,16 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
       <svg className="pdf-ink" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
         {strokes.map(({ a, s }) => <InkStroke key={a.id} s={s} color={a.color} blend={!dark} grain="ink-grain-pdf" />)}
       </svg>
+      {links.length > 0 && (
+        <div className="pdf-links" role="group" aria-label={`Links on page ${index + 1}`}>
+          {links.map((l) => (
+            <button key={l.key} type="button" role="link" className="pdf-link" data-link={l.key} aria-label={names[l.key] ?? linkName('', l.to)}
+              title={'url' in l.to ? l.to.url : `Go to page ${l.to.spot.page + 1}`} aria-haspopup={'url' in l.to ? 'dialog' : undefined}
+              style={{ left: `${l.area.x * 100}%`, top: `${l.area.y * 100}%`, width: `${l.area.w * 100}%`, height: `${l.area.h * 100}%` }}
+              onClick={(e) => { e.stopPropagation(); onLink(l) }} />
+          ))}
+        </div>
+      )}
       {bookmarked && <div className="rd-ribbon" aria-label="Bookmarked page" />}
       {bad && draw && (
         <div className="pdf-bad" role="alert" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
@@ -214,7 +243,7 @@ function Thumb({ doc, index, current, go }: { doc: PDFDocumentProxy; index: numb
   )
 }
 
-type OutlineItem = { title: string; dest: any; depth: number; kids: boolean }
+type OutlineItem = { title: string; dest: any; url: string | null; depth: number; kids: boolean }
 
 // Arrow keys, Home and End move between the buttons of a list (a TV remote has nothing else); the page keys leave it alone.
 function rove(e: React.KeyboardEvent<HTMLElement>) {
@@ -251,12 +280,18 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ page: number; snippet: string }[] | null>(null)
   const [find, setFind] = useState<{ q: string; at: number } | null>(null)
+  const [waitingFor, setWaitingFor] = useState(false) // a search is going on
   const [strip, setStrip] = useState(false)
   const [closed, setClosed] = useState<Set<number>>(() => new Set())
   const [outlineAt, setOutlineAt] = useState<number[]>([])
   const pagesRef = useRef<HTMLDivElement | null>(null)
   const gesture = useRef({ f: 1, timer: 0 as any, ox: 0, oy: 0, cx: 0, cy: 0 })
   const [bar, setBar] = useState(true)
+  const [rtl, setRtl] = useState(false) // the document is read from right to left
+  const [ask, setAsk] = useState<{ url: string; from: string | null } | null>(null) // a web address to open, and the link it is of
+  // Where the person was at each link they followed, newest last.
+  const [trail, setTrail] = useState<(Spot & { left: number; link: string })[]>([])
+  const pointer = useRef('mouse')
   const [speaking, setSpeaking] = useState(false)
   const [ink, setInkState] = useState(() => loadInk(host))
   const [inkMode, setInkMode] = useState(false)
@@ -286,8 +321,14 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
     const task = pdfjs.getDocument({ ...host.pdf, enableXfa: false, disableAutoFetch: true, rangeChunkSize: 1 << 18, wasmUrl: ASSETS + 'wasm/', iccUrl: ASSETS + 'iccs/', cMapUrl: ASSETS + 'cmaps/', cMapPacked: true, standardFontDataUrl: ASSETS + 'standard_fonts/' })
     let gone = false
     task.promise.then(async (d) => {
+      // The module has refused a locked file before this (read.tsx). pdf.js mends files whose table the module couldn't
+      // read, and opens one with only an owner password without asking: a lock found now is refused all the same.
+      const info = (await d.getMetadata().catch(() => null))?.info as { EncryptFilterName?: string | null } | undefined
+      if (info?.EncryptFilterName) throw Object.assign(new Error('locked'), { name: 'PasswordException' })
+      const right = (await d.getViewerPreferences().catch(() => null))?.Direction === 'R2L'
       const first = (await d.getPage(1)).getViewport({ scale: 1 })
       if (gone) return
+      setRtl(right)
       setSizes(Array.from({ length: d.numPages }, () => ({ w: first.width, h: first.height })))
       const start = host.start
       keep.current = { page: Math.min(d.numPages - 1, Math.floor(start)), frac: start % 1 }
@@ -296,7 +337,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       if (gone) return
       const locked = e?.name === 'PasswordException'
       host.report?.('warn', locked ? 'a PDF is password-protected' : 'a PDF could not be opened', locked ? undefined : { stack: errText(e) })
-      // The server's answer (gone, not allowed, away) isn't the file's fault.
+      // The app's answer (gone, not allowed, away) isn't the file's fault.
       if (locked) fail({ code: 'password' })
       else if (e?.name === 'ResponseException') fail(e.status ? { status: e.status } : {})
       else fail({ code: 'unreadable' })
@@ -313,7 +354,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
     r()
     window.addEventListener('resize', r)
     return () => window.removeEventListener('resize', r)
-  }, [doc])
+  }, [doc, strip])
 
   // ---------------------------------------------------------- layout
   const n = sizes.length
@@ -345,6 +386,18 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
     const el = pageEl(Math.max(0, Math.min(n - 1, page)))
     if (el && scroller.current) scroller.current.scrollTo({ top: el.offsetTop + frac * el.offsetHeight - 8, behavior: smooth ? 'smooth' : 'auto' })
   }
+  // A page on or back, the way the document is read; two at a time when two are across. False when it is there already.
+  const turn = (dir: 1 | -1) => {
+    const sc = scroller.current
+    if (!sc || !n) return false
+    const before = sc.scrollTop
+    const row = Math.floor(where().page / cols) + dir
+    if (row * cols >= n) sc.scrollTop = sc.scrollHeight // the end of the last page
+    else goTo(Math.max(0, row) * cols)
+    return Math.abs(sc.scrollTop - before) > 1
+  }
+  const atFirst = current < cols
+  const atLast = Math.floor(current / cols) >= Math.floor((n - 1) / cols)
   // Keep the place across zoom and layout changes.
   useLayoutEffect(() => {
     if (keep.current && n) { const k = keep.current; keep.current = null; goTo(k.page, k.frac); if (k.off && scroller.current) scroller.current.scrollTop -= k.off - 8 }
@@ -464,13 +517,13 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
   const waiting = useRef<string | null>(null)
   useEffect(() => { if (doc && waiting.current !== null) { const q = waiting.current; waiting.current = null; void search(q) } }, [doc]) // eslint-disable-line react-hooks/exhaustive-deps
   const search = async (q: string) => {
-    setQuery(q); setPanel('search'); setFound(null); setFind(null)
+    setQuery(q); setPanel('search'); setFound(null); setFind(null); setWaitingFor(true)
     const want = q.trim().toLowerCase()
     if (!doc) { waiting.current = q; return } // asked before the document is there: asked again when it is
-    if (want.length < 2) { setFound([]); return }
+    if (want.length < 2) { setFound([]); setWaitingFor(false); return }
     const out: { page: number; snippet: string }[] = []
     for (let i = 0; i < n && out.length < 300; i++) {
-      const t = await pageText(i)
+      const t = await pageText(i).catch(() => '') // a damaged page has no words to find
       const low = t.toLowerCase()
       for (let at = low.indexOf(want); at >= 0 && out.length < 300; at = low.indexOf(want, at + want.length)) {
         out.push({ page: i, snippet: '…' + t.slice(Math.max(0, at - 50), at + want.length + 50).replace(/\s+/g, ' ') + '…' })
@@ -478,6 +531,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       if (i % 20 === 19) setFound([...out]) // results appear while a long book is searched
     }
     setFound(out)
+    setWaitingFor(false)
     setFind(out.length ? { q: q.trim(), at: 0 } : null)
     if (out.length) goTo(out[0].page)
   }
@@ -494,7 +548,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
     if (!doc) return
     doc.getOutline().then((o) => {
       const flat: OutlineItem[] = []
-      const walk = (items: any[] | null, depth: number) => items?.forEach((x) => { flat.push({ title: x.title, dest: x.dest, depth, kids: !!x.items?.length }); walk(x.items, depth + 1) })
+      const walk = (items: any[] | null, depth: number) => items?.forEach((x) => { flat.push({ title: x.title, dest: x.dest, url: x.dest ? null : webAddress(x.url), depth, kids: !!x.items?.length }); walk(x.items, depth + 1) })
       walk(o, 0)
       setOutline(flat)
       // The page of every entry, to show which part the reader is in.
@@ -503,16 +557,77 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       })).then(setOutlineAt)
     }).catch(() => setOutline([]))
   }, [doc])
-  const goDest = async (dest: any) => {
-    if (!doc) return
+  // Where a destination is, named or written out; null when the file has no such place.
+  const findDest = useCallback(async (dest: any): Promise<Spot | null> => {
+    if (!doc) return null
     try {
       const d = typeof dest === 'string' ? await doc.getDestination(dest) : dest
-      if (!d) return
-      const idx = typeof d[0] === 'number' ? d[0] : await doc.getPageIndex(d[0])
-      // [ref, /XYZ, left, top, zoom]: top is in points from the page bottom.
-      const top = d[1]?.name === 'XYZ' && typeof d[3] === 'number' ? 1 - d[3] / (sizes[idx]?.h || 1) : 0
-      goTo(idx, Math.max(0, top))
-    } catch { /* broken link in the PDF */ }
+      if (!Array.isArray(d)) return null
+      const page = typeof d[0] === 'number' ? d[0] : await doc.getPageIndex(d[0])
+      if (!Number.isInteger(page) || page < 0 || page >= doc.numPages) return null
+      // [page, /XYZ, left, top, zoom], [page, /FitH, top], [page, /FitR, left, bottom, right, top]: in points of the page.
+      const kind = d[1]?.name
+      const top = kind === 'XYZ' ? d[3] : kind === 'FitH' || kind === 'FitBH' ? d[2] : kind === 'FitR' ? d[5] : null
+      if (typeof top !== 'number') return { page, frac: 0 }
+      const view = (await doc.getPage(page + 1)).getViewport({ scale: 1 })
+      const y = view.convertToViewportPoint(typeof d[2] === 'number' && kind !== 'FitH' && kind !== 'FitBH' ? d[2] : 0, top)[1]
+      return { page, frac: Math.max(0, Math.min(0.999, y / view.height)) }
+    } catch { return null } // a broken link in the PDF
+  }, [doc])
+  const goDest = async (dest: any) => {
+    const to = await findDest(dest)
+    if (to) goTo(to.page, to.frac)
+    else toast('This place isn’t in the document')
+  }
+
+  // ---------------------------------------------------------- links
+  const follow = (l: Link) => {
+    if (inkMode || Date.now() - lastDraw.current < 400 || window.getSelection()?.toString()) return
+    setSel(null); setEdit(null)
+    if ('url' in l.to) { setAsk({ url: l.to.url, from: l.key }); return }
+    const from = { ...where(), left: scroller.current?.scrollLeft ?? 0, link: l.key }
+    setTrail((t) => [...t.slice(-49), from])
+    goTo(l.to.spot.page, l.to.spot.frac)
+    // A screen reader and the arrows go on from the page it leads to.
+    pageEl(l.to.spot.page)?.focus({ preventScroll: true })
+  }
+  const followRef = useRef(follow)
+  followRef.current = follow
+  const onLink = useCallback((l: Link) => followRef.current(l), [])
+  // The focus goes back to a link; its page may have to be drawn again first.
+  const focusLink = (key: string, tries = 40) => {
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-link="${key}"]`)
+    if (el) el.focus({ preventScroll: true })
+    else if (tries > 0) setTimeout(() => focusLink(key, tries - 1), 50)
+  }
+  /** Back to where the last link was followed. */
+  const goBack = () => {
+    const to = trail[trail.length - 1]
+    if (!to) return
+    setTrail(trail.slice(0, -1))
+    goTo(to.page, to.frac)
+    if (scroller.current) scroller.current.scrollLeft = to.left
+    pageEl(to.page)?.focus({ preventScroll: true })
+    focusLink(to.link)
+  }
+  const askDone = () => { const from = ask?.from; setAsk(null); if (from) focusLink(from) }
+  // On a TV, Up and Down go from link to link on the screen, and move the pages when there is no other that way.
+  const stepLink = (dir: 1 | -1) => {
+    const sc = scroller.current
+    if (!sc) return
+    const view = sc.getBoundingClientRect()
+    const all = [...sc.querySelectorAll<HTMLElement>('.pdf-link')].map((el) => ({ el, r: el.getBoundingClientRect() }))
+      .sort((a, b) => (Math.abs(a.r.top - b.r.top) < 4 ? a.r.left - b.r.left : a.r.top - b.r.top))
+    const seen = (r: DOMRect) => r.top >= view.top && r.bottom <= view.bottom
+    const at = all.findIndex((l) => l.el === document.activeElement)
+    const rest = at >= 0 ? (dir > 0 ? all.slice(at + 1) : all.slice(0, at)) : all
+    const ahead = rest.filter((l) => seen(l.r))
+    const to = dir > 0 ? ahead[0] : ahead[ahead.length - 1]
+    if (to) { to.el.focus({ preventScroll: true }); return }
+    const before = sc.scrollTop
+    sc.scrollBy({ top: dir * sc.clientHeight * 0.4 })
+    // At either end, the bar that is there takes over.
+    if (Math.abs(sc.scrollTop - before) < 1) document.querySelector<HTMLElement>(dir < 0 ? '.reader-bar button' : '.reader-foot button:not([disabled])')?.focus()
   }
 
   // ---------------------------------------------------------- selection
@@ -574,6 +689,9 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
     const r = el.getBoundingClientRect()
     const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height
     const hit = byPage.boxes.get(Number(el.dataset.page))?.find(({ b }) => x >= b[1] && x <= b[1] + b[3] && y >= b[2] && y <= b[2] + b[4])
+    // A finger is wider than a line of text: the nearest link within its size is the one meant.
+    const link = !hit && pointer.current === 'touch' ? nearest(e.clientX, e.clientY, [...el.querySelectorAll<HTMLElement>('.pdf-link')].map((x) => ({ r: x.getBoundingClientRect(), it: x }))) : null
+    if (link) { link.click(); return }
     if (hit) setEdit({ ann: hit.a, x: e.clientX, y: e.clientY + 12 })
     else { setEdit(null); if (bar) setBar(false); else pokeBar() }
   }
@@ -589,6 +707,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
     return { i, r, k }
   }
   const onPointerDown = (e: React.PointerEvent) => {
+    pointer.current = e.pointerType
     const pen = e.pointerType === 'pen'
     // The first time a pen is seen, only the pen draws (a finger then scrolls); it is remembered with the person's choices.
     if (pen && !ink.penOnly && host.settings.get().penSeen !== true) {
@@ -704,7 +823,39 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
   useEffect(() => () => { speech.current.stop = true; window.speechSynthesis?.cancel() }, [])
 
   // ---------------------------------------------------------- keys
+  const overlay = !!(panel || sel || edit || define || ask)
+  const tv = host.device === 'tv'
+  // Closing keeps the place first, also one that is not a second old.
+  const leave = () => {
+    clearTimeout((onScroll as any).t)
+    if (doc && n) { const w = where(); host.saveProgress(w.page + w.frac, n); host.flushProgress?.() }
+    close()
+  }
+  // A remote's next and previous turn the page, the way the document is read. With a panel open, or at either end of
+  // the document, nothing was done and the app is told so.
+  const remote = useRef<Parameters<typeof onRemote>[0]>(() => false)
+  remote.current = (to) => {
+    if (to === 'stop') { leave(); return true }
+    return !overlay && turn(to === 'next' ? 1 : -1)
+  }
+  useEffect(() => onRemote((to) => remote.current(to)), [])
+
+  // What a TV remote's arrows and OK do in the pages and the bars around them. True when it was one of those.
+  const onTvKey = (e: KeyboardEvent) => {
+    const at = e.target as HTMLElement
+    const box = at.closest?.<HTMLElement>('.reader-bar, .reader-foot, .pdf-find')
+    const up = e.key === 'ArrowUp', down = e.key === 'ArrowDown'
+    if (box) {
+      if (up || down) { if (down === box.matches('.reader-bar')) pageEl(where().page)?.focus({ preventScroll: true }); return true }
+      return at.tagName !== 'INPUT' && roveKey(box, e.key)
+    }
+    if (at.closest?.('[data-rove], input, textarea, select')) return false
+    if (up || down) { stepLink(down ? 1 : -1); return true }
+    if (e.key === 'Enter' && !at.closest?.('button')) { pokeBar(); document.querySelector<HTMLElement>('.reader-bar button')?.focus(); return true }
+    return false
+  }
   const onKey = (e: KeyboardEvent) => {
+    if (tv && !overlay && !inkMode && onTvKey(e)) { e.preventDefault(); return }
     if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return
     const mod = e.ctrlKey || e.metaKey
     const sc = scroller.current
@@ -716,19 +867,19 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
     if (mod) return
     if (['Escape', 'GoBack', 'BrowserBack', 'Back', 'XF86Back'].includes(e.key)) {
       e.preventDefault() // the browser's own Back would leave a page more
-      if (panel || sel || edit || define) { setPanel(null); setSel(null); setEdit(null); setDefine(null) } else if (find) setFind(null); else if (inkMode) setInkMode(false); else close()
+      if (ask) askDone()
+      else if (panel || sel || edit || define) { setPanel(null); setSel(null); setEdit(null); setDefine(null) } else if (find) setFind(null); else if (inkMode) setInkMode(false); else if (trail.length) goBack(); else leave()
       return
     }
     if (e.key === 'F3' && find && found?.length) { e.preventDefault(); goHit(find.at + (e.shiftKey ? -1 : 1)); return }
     if ((e.target as HTMLElement)?.closest?.('[data-rove]') && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
     if (!sc) return
-    const overlay = !!(panel || sel || edit || define)
-    const move = pdfKey(e.key, overlay, p.zoom === 'width')
+    const move = pdfKey(e.key, overlay, p.zoom === 'width', rtl)
     if (move) e.preventDefault()
     if (move === 'down') sc.scrollBy({ top: sc.clientHeight * 0.9 })
     else if (move === 'up') sc.scrollBy({ top: -sc.clientHeight * 0.9 })
-    else if (move === 'next') goTo(current + cols)
-    else if (move === 'prev') goTo(current - cols)
+    else if (move === 'next') turn(1)
+    else if (move === 'prev') turn(-1)
     else if (move === 'first') goTo(0)
     else if (move === 'last') goTo(n - 1)
     else if (overlay) return
@@ -753,15 +904,15 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
   }
   return (
     <div className={'reader pdf2' + (strip ? ' has-strip' : '') + (inkMode ? ' inking' : '') + (dark ? ' theme-dark' : '')} onMouseMove={(e) => { if (e.clientY < 72 || e.clientY > window.innerHeight - 96) pokeBar() }}>
-      <div ref={scroller} className={'pdf-scroll' + (inkMode ? ' pdf-inking' : '')} onScroll={onScroll} onClick={onClick}
+      <div ref={scroller} dir="ltr" className={'pdf-scroll' + (inkMode ? ' pdf-inking' : '')} onScroll={onScroll} onClick={onClick}
         onMouseUp={() => setTimeout(onSelect, 0)} onTouchEnd={() => setTimeout(onSelect, 250)}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-        {!doc && <div className="spinner" />}
+        {!doc && <div className="spinner" role="status" aria-label="Opening the PDF" />}
         {doc && (
-          <div ref={pagesRef} className={'pdf-pages' + (cols === 2 ? ' spread' : '')} style={{ gap: GAP }}>
+          <div ref={pagesRef} className={'pdf-pages' + (cols === 2 ? ' spread' : '')} dir={rtl ? 'rtl' : 'ltr'} style={{ gap: GAP }}>
             {sizes.map((s, i) => (
               <Page key={i} doc={doc} index={i} size={s} scale={scale} draw={near.has(i)} theme={p.theme} dark={dark}
-                boxes={byPage.boxes.get(i) || NONE} strokes={byPage.strokes.get(i) || NONE} bookmarked={bookmarks.has(i)} mark={mark} active={activeOn(i)} onSize={onSize} onBad={onBad} />
+                boxes={byPage.boxes.get(i) || NONE} strokes={byPage.strokes.get(i) || NONE} bookmarked={bookmarks.has(i)} mark={mark} active={activeOn(i)} onSize={onSize} onBad={onBad} find={findDest} onLink={onLink} />
             ))}
           </div>
         )}
@@ -769,7 +920,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       <svg className="pdf-live" aria-hidden="true"><InkDefs id="ink-grain-pdf" freq={0.7} /><path ref={live} strokeLinecap="round" strokeLinejoin="round" /></svg>
 
       <div className={'reader-bar' + (bar || panel || inkMode ? '' : ' hidden')}>
-        <button className="ibtn" onClick={close} aria-label="Close the document" title="Close (Esc)"><IconBack /></button>
+        <button className="ibtn" onClick={leave} aria-label="Close the document" title="Close (Esc)"><IconBack /></button>
         <div className="rd-titles"><b>{it.title}</b>{it.author && <span>{it.author}</span>}</div>
         <div className="pdf-zoom rd-wide" role="group" aria-label="Zoom">
           <button className="ibtn" onClick={() => zoomBy(-1)} aria-label="Zoom out" title="Zoom out (−)"><IconZoomOut /></button>
@@ -790,13 +941,13 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
 
       {inkMode ? (
         <InkBar p={ink} set={setInk} undo={A.undo} redo={A.redo} canUndo={A.canUndo} canRedo={A.canRedo} done={() => setInkMode(false)}
-          extra={<><span className="ink-sep" /><button className="ink-tool" onClick={() => goTo(current - cols)} disabled={current <= 0} aria-label="Previous page" title="Previous page"><IconPrev /></button><button className="ink-tool" onClick={() => goTo(current + cols)} disabled={current >= n - 1} aria-label="Next page" title="Next page"><IconNext /></button></>} />
+          extra={<><span className="ink-sep" /><button className="ink-tool" onClick={() => turn(-1)} disabled={atFirst} aria-label="Previous page" title="Previous page"><IconPrev /></button><button className="ink-tool" onClick={() => turn(1)} disabled={atLast} aria-label="Next page" title="Next page"><IconNext /></button></>} />
       ) : (
-        <div className={'reader-foot' + (bar || panel ? '' : ' hidden')}>
-          <button className="ibtn" onClick={() => goTo(current - cols)} disabled={current <= 0} aria-label="Previous page" title="Previous page"><IconPrev /></button>
-          <Range min={0} max={Math.max(0, n - 1)} value={current} label="Page" valueText={`Page ${current + 1} of ${n}`} onChange={(v) => goTo(v)} />
-          <button className="ibtn" onClick={() => goTo(current + cols)} disabled={current >= n - 1} aria-label="Next page" title="Next page"><IconNext /></button>
-          <div className="rd-foot-info">
+        <div className={'reader-foot' + (bar || panel ? '' : ' hidden') } dir={rtl ? 'rtl' : 'ltr'}>
+          <button className="ibtn" onClick={() => turn(-1)} disabled={atFirst} aria-label="Previous page" title="Previous page"><IconPrev /></button>
+          <Range dir={rtl ? 'rtl' : 'ltr'} min={0} max={Math.max(0, n - 1)} value={current} label="Page" valueText={`Page ${current + 1} of ${n}`} onChange={(v) => goTo(v)} />
+          <button className="ibtn" onClick={() => turn(1)} disabled={atLast} aria-label="Next page" title="Next page"><IconNext /></button>
+          <div className="rd-foot-info" dir="auto">
             <span>Page</span>
             <input name="pg" className="pdf-pg" key={current} defaultValue={current + 1} inputMode="numeric" aria-label="Go to page" onFocus={(e) => e.target.select()} onKeyDown={(e) => { if (e.key === 'Enter') { const el = e.currentTarget; const v = Number(el.value); if (v >= 1 && v <= n) goTo(v - 1); el.blur() } }} />
             <span>of {n}</span>
@@ -811,12 +962,17 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
         </nav>
       )}
 
+      {trail.length > 0 && !inkMode && !(find && found?.length) && (
+        <button type="button" className="btn pdf-return" onClick={goBack} title="Back to where the link was (Esc)"><IconBack /> Back to page {trail[trail.length - 1].page + 1}</button>
+      )}
+      <p className="sr-only" role="status">{doc ? `Page ${current + 1} of ${n}` : ''}</p>
+
       {find && found && found.length > 0 && !panel && (
         <div className="pdf-find" role="group" aria-label="Search results">
           <button className="ibtn" onClick={() => goHit(find.at - 1)} aria-label="Previous match" title="Previous match (Shift+F3)"><IconPrev /></button>
           <span aria-live="polite">{find.at + 1} of {found.length}{found.length >= 300 ? '+' : ''} for “{find.q}”</span>
           <button className="ibtn" onClick={() => goHit(find.at + 1)} aria-label="Next match" title="Next match (F3)"><IconNext /></button>
-          <button className="ibtn" onClick={() => setFind(null)} aria-label="Close search" title="Close search">×</button>
+          <button className="ibtn" onClick={() => setFind(null)} aria-label="Close search" title="Close search"><IconClose /></button>
         </div>
       )}
 
@@ -825,7 +981,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
           {panel === 'contents' && (
             <>
               <div className="seg pdf-tabs">{(['outline', 'pages'] as const).map((v) => <button key={v} className={tab === v ? 'active' : ''} aria-pressed={tab === v} onClick={() => setTab(v)}>{v === 'outline' ? 'Outline' : 'Pages'}</button>)}</div>
-              {tab === 'outline' && (outlineItems === null ? <div className="spinner" /> : outlineItems.length === 0
+              {tab === 'outline' && (outlineItems === null ? <div className="spinner" role="status" aria-label="Loading the outline" /> : outlineItems.length === 0
                 ? <div className="rd-empty"><b>No outline</b><p>This document has no table of contents. Pages shows every page.</p></div>
                 : <div className="pdf-outline" data-rove onKeyDown={rove} role="group" aria-label="Outline">{(() => {
                   let cur = -1
@@ -836,11 +992,11 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
                     if (skip !== null && o.depth > skip) return
                     skip = closed.has(i) && o.kids ? o.depth : null
                     rows.push(
-                      <div key={i} className="pdf-ol-row" style={{ paddingLeft: 4 + o.depth * 16 }}>
+                      <div key={i} className="pdf-ol-row" style={{ ['--depth' as string]: o.depth }}>
                         {o.kids
-                          ? <button className="pdf-ol-toggle" aria-expanded={!closed.has(i)} aria-label={`${closed.has(i) ? 'Expand' : 'Collapse'} ${o.title}`} onClick={() => setClosed((c) => { const n2 = new Set(c); if (n2.has(i)) n2.delete(i); else n2.add(i); return n2 })}>{closed.has(i) ? '▸' : '▾'}</button>
+                          ? <button className="ibtn pdf-ol-toggle" aria-expanded={!closed.has(i)} aria-label={`${closed.has(i) ? 'Expand' : 'Collapse'} ${o.title}`} onClick={() => setClosed((c) => { const n2 = new Set(c); if (n2.has(i)) n2.delete(i); else n2.add(i); return n2 })}>{closed.has(i) ? <IconNext /> : <IconDown />}</button>
                           : <span className="pdf-ol-gap" />}
-                        <button className={'rd-list-item' + (o.depth ? ' sub' : '') + (i === cur ? ' on' : '')} aria-current={i === cur ? 'location' : undefined} onClick={() => { goDest(o.dest); setPanel(null) }}>{o.title}</button>
+                        <button className={'rd-list-item' + (o.depth ? ' sub' : '') + (i === cur ? ' on' : '')} aria-current={i === cur ? 'location' : undefined} disabled={!o.dest && !o.url} onClick={() => { setPanel(null); if (o.url) setAsk({ url: o.url, from: null }); else void goDest(o.dest) }}>{o.title}</button>
                       </div>,
                     )
                   })
@@ -850,7 +1006,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
             </>
           )}
           {panel === 'notes' && (<>
-            <NotesPanel anns={anns} labels={labels} setLabel={setLabel} place={place} remove={deleteAnn}
+            <NotesPanel anns={anns} labels={labels} setLabel={setLabel} place={place} remove={deleteAnn} state={A.state} retry={A.reload}
               open={(a) => { goTo(a.chapter, Math.max(0, a.pos - a.chapter - 0.05)); setPanel(null) }} />
             <NotesFiles it={it} anns={anns} labels={labels} heading={place} reload={A.reload} />
           </>)}
@@ -859,8 +1015,8 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
               <div>
                 <input className="input" type="search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { if (find && found?.length && find.q === query.trim()) goHit(find.at + (e.shiftKey ? -1 : 1)); else search(query) } }} placeholder="Search in this document" aria-label="Search in this document" />
               </div>
-              {found === null && query && <div className="spinner" />}
-              {found && <div className="rd-count">{found.length === 0 ? 'No matches' : `${found.length}${found.length >= 300 ? '+' : ''} matches`}</div>}
+              {found === null && query && waitingFor && <div className="spinner" role="status" aria-label="Searching" />}
+              {found && <div className="rd-count" role="status">{found.length === 0 ? 'No matches' : `${found.length}${found.length >= 300 ? '+' : ''} matches`}</div>}
               {!query && <p className="rd-empty">Type a word or phrase and press Enter.</p>}
               <div data-rove onKeyDown={rove}>{found?.map((h, i) => (
                 <button key={i} className={'ep-hit' + (find?.at === i ? ' on' : '')} onClick={() => { setFind({ q: find?.q ?? query.trim(), at: i }); goTo(h.page); setPanel(null) }}>
@@ -888,7 +1044,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
                 <div className="seg">{([['normal', 'As printed'], ['sepia', 'Sepia'], ['dark', 'Dark']] as const).map(([v, l]) => <button key={v} className={p.theme === v ? 'active' : ''} onClick={() => setPrefs({ theme: v })}>{l}</button>)}</div>
                 <p className="muted small">Dark shows light text on dark pages; pictures change colour too.</p>
               </Field>
-              <p className="muted small">{host.device === 'tv' ? 'The arrows turn pages. Back closes the document.' : 'Ctrl + scroll, or + and −, zoom. Arrow keys and Page Up / Down turn pages.'}</p>
+              <p className="muted small">{host.device === 'tv' ? 'Left and right turn pages; up and down move, from link to link where there are any. OK shows the controls. Back closes the document.' : 'Ctrl + scroll, or + and −, zoom. Arrow keys and Page Up / Down turn pages.'}</p>
             </div>
           )}
         </Sheet>
@@ -905,6 +1061,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
           onColor={(c) => { A.update(edit.ann, { color: c }); setEdit({ ...edit, ann: { ...edit.ann, color: c } }) }} onNote={(note) => A.update(edit.ann, { note })}
           onCite={() => host.copy(cite(it, edit.ann.quote, `p. ${edit.ann.chapter + 1}`))} />
       )}
+      {ask && <OpenAddress url={ask.url} done={askDone} />}
       {define && <Define word={define} onClose={() => setDefine(null)} />}
     </div>
   )

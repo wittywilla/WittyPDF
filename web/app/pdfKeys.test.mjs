@@ -21,3 +21,9 @@ test('left and right turn pages unless the pages fill the width, where the reade
 test('with a panel or pop-up open, none of them reach the pages', () => {
   for (const k of ['PageDown', ' ', 'ChannelDown', 'PageUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End']) assert.equal(pdfKey(k, true, false), null, k)
 })
+
+test('in a document read from right to left, the next page is on the left', () => {
+  assert.equal(pdfKey('ArrowLeft', false, false, true), 'next')
+  assert.equal(pdfKey('ArrowRight', false, false, true), 'prev')
+  assert.equal(pdfKey('PageDown', false, false, true), 'down')
+})

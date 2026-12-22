@@ -41,7 +41,7 @@
     {
       "capability": "history.write",
       "optional": true,
-      "why": "Marks a book as finished or not read in the server's own history when a person says so on the shelf."
+      "why": "Marks a book as finished or not read in the shared history when a person says so on the shelf."
     },
     {
       "capability": "library.read",
@@ -95,7 +95,8 @@
         "formats": [
           "pdf"
         ],
-        "view": "read"
+        "view": "read",
+        "book": true
       }
     ],
     "scan": {

@@ -10,6 +10,8 @@ use crate::define::{self, Dictionary};
 use crate::host::{FileId, FileRef, Hosting, ItemInfo, Put};
 use crate::model::{Fail, MAX_SETTINGS};
 use crate::notes;
+use crate::pages;
+use crate::room::Rooms;
 use crate::routes::{self, App, ROUTES, who_of};
 use crate::scan::{self, Cover};
 use crate::sources::{Fut, Library, Viewer};
@@ -41,6 +43,8 @@ struct Server {
     /// Whether WittyInk is installed, and what each person has chosen for the study tools there.
     ink_on: bool,
     ink: Mutex<HashMap<&'static str, witty_ink::Values>>,
+    /// Where the host has each person in every book.
+    progress: Mutex<HashMap<String, witty_pdf::ink::Place>>,
 }
 
 impl Server {
@@ -110,6 +114,10 @@ impl Hosting for FakeHost {
 
     async fn visible(&self, id: &str) -> Result<(), Fail> {
         if self.server.sees(self.user, id) { Ok(()) } else { Err(Fail::not_found()) }
+    }
+
+    async fn progress(&self, _: &str, person: &str) -> Result<Option<witty_pdf::ink::Place>, Fail> {
+        Ok(self.server.progress.lock().unwrap().get(person).cloned())
     }
 
     async fn read(&self, file: &FileId, start: u64, len: u64) -> Result<Vec<u8>, Fail> {
@@ -220,7 +228,9 @@ impl TestApp {
 
     fn over(server: Arc<Server>) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        Self { app: App::new(State::new(Some(dir.path().join("data")))), server, _dir: dir }
+        let mut app = App::new(State::new(Some(dir.path().join("data"))));
+        app.work = scan::Work::with(Rooms::Here);
+        Self { app, server, _dir: dir }
     }
 
     fn db(&self) -> Arc<Db> {
@@ -546,6 +556,146 @@ async fn places_are_kept() {
     assert_eq!(t.db().place(ANN, BOOK).unwrap().unwrap().position, 3.5);
     t.db().bring_place(ANN, OTHER, &old).unwrap();
     assert_eq!(t.db().place(ANN, OTHER).unwrap().unwrap().at, 7);
+    // The host has a newer place for the one, and an older one for the other.
+    t.server.progress.lock().unwrap().insert(ANN.into(), witty_pdf::ink::Place { position: 6.0, total: 0.0, done: false, at: 100 });
+    let get = async |item| notes::get_place(&t.app, &host, ANN, item).await.unwrap()["place"]["position"].clone();
+    assert_eq!((get(OTHER).await, get(BOOK).await), (json!(6.0), json!(3.5)));
+}
+
+/// A PDF of two pages, each with a line of words.
+fn two_pages(lock: &str) -> Vec<u8> {
+    let line = |w: &str| {
+        let s = format!("BT /F1 20 Tf 20 60 Td ({w}) Tj ET");
+        format!("<< /Length {} >>\nstream\n{s}\nendstream", s.len())
+    };
+    let all = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 100] /Resources << /Font << /F1 7 0 R >> >> >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>".to_owned(),
+        line("low tide"),
+        line("high water"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut table = "xref\n0 8\n0000000000 65535 f \n".to_owned();
+    for (n, o) in all.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", out.len());
+        out.extend(format!("{} 0 obj\n{o}\nendobj\n", n + 1).bytes());
+    }
+    let start = out.len();
+    out.extend(format!("{table}trailer\n<< /Size 8 /Root 1 0 R {lock} >>\nstartxref\n{start}\n%%EOF\n").bytes());
+    out
+}
+
+/// An app that draws the pages itself gets them for a book the person may open, and for no other.
+#[tokio::test]
+async fn pages_are_given_to_those_who_may_open_the_book() {
+    let files = [
+        ("free", two_pages("")),
+        ("locked", two_pages("/Encrypt << /Filter /Standard /V 1 /R 2 /P -4 >>")),
+        ("damaged", b"no longer a document".to_vec()),
+    ];
+    let t = TestApp::over(Arc::new(Server { files: files.into_iter().map(|(n, f)| (n.to_owned(), f)).collect(), ..Server::default() }));
+    let ann = t.host(ANN);
+    let info = pages::info(&t.app, &ann, "free").await.unwrap();
+    assert_eq!(info, json!({ "pages": 2, "toc": [], "sizes": [[200.0, 100.0], [200.0, 100.0]] }));
+    assert!(pages::page(&t.app, &ann, "free", 1, 100).await.unwrap().starts_with(&[0xff, 0xd8]), "a JPEG");
+    assert_eq!(pages::page(&t.app, &ann, "free", 2, 100).await.unwrap_err().status, 404);
+    let words = pages::words(&t.app, &ann, "free", 0, 1).await.unwrap();
+    assert_eq!((words["words"].as_array().unwrap().len(), &words["words"][0]["text"]), (1, &json!("tide")));
+    let found = async |q: &str| pages::search(&t.app, &ann, "free", q.into()).await.map(|v| v["hits"].clone());
+    assert_eq!(found("WATER").await.unwrap()[0]["chapter"], 1);
+    assert_eq!(found("snow").await.unwrap(), json!([]));
+    assert_eq!(found(" ").await.unwrap_err().status, 400);
+    assert_eq!(pages::info(&t.app, &ann, "locked").await.unwrap_err().code, "PDF423");
+    assert!(pages::info(&t.app, &ann, "damaged").await.is_err());
+    // The book is known from before, and is refused all the same.
+    t.server.hide(BOB, "free");
+    let bob = t.host(BOB);
+    assert_eq!(pages::info(&t.app, &bob, "free").await.unwrap_err().status, 404);
+    assert_eq!(pages::page(&t.app, &bob, "free", 0, 100).await.unwrap_err().status, 404);
+    assert_eq!(pages::words(&t.app, &bob, "free", 0, 0).await.unwrap_err().status, 404);
+    assert_eq!(pages::search(&t.app, &bob, "free", "tide".into()).await.unwrap_err().status, 404);
+}
+
+/// A page that ends what draws it fails by itself: it isn't tried again, and the rest of the book and other books go on.
+#[tokio::test]
+async fn a_page_that_ends_its_room_fails_alone() {
+    let mut t = TestApp::over(Arc::new(Server { files: [("a".to_owned(), two_pages(""))].into(), ..Server::default() }));
+    let ann = t.host(ANN);
+    t.app.work = scan::Work::with(Rooms::Ends);
+    assert_eq!(pages::page(&t.app, &ann, "a", 0, 100).await.unwrap_err().status, 422);
+    assert_eq!(pages::words(&t.app, &ann, "a", 0, 0).await.unwrap_err().status, 422);
+    assert_eq!(scan::cover(&t.app.work, &ann, "a").await.unwrap(), Cover::None);
+    assert_eq!(
+        pages::search(&t.app, &ann, "a", "tide".into()).await.unwrap(),
+        json!({ "hits": [] }),
+        "pages that can't be read have no words"
+    );
+    t.app.work = scan::Work::with(Rooms::Here);
+    assert_eq!(pages::page(&t.app, &ann, "a", 0, 100).await.unwrap_err().status, 422, "not tried again");
+    assert!(pages::page(&t.app, &ann, "a", 1, 100).await.is_ok());
+    // A file that changed is another.
+    t.app.last.clear();
+    assert!(pages::page(&t.app, &ann, "a", 0, 100).await.is_ok());
+}
+
+#[test]
+fn a_page_is_drawn_within_bounds() {
+    assert_eq!((pages::width(None).unwrap(), pages::width(Some("64")).unwrap(), pages::width(Some("3000")).unwrap()), (1600, 64, 3000));
+    for w in ["63", "3001", "-1", "", "wide", "99999999999"] {
+        assert_eq!(pages::width(Some(w)).unwrap_err().status, 400, "{w}");
+    }
+}
+
+/// What a person keeps goes out for the books they may open now, and comes in only for those.
+#[tokio::test]
+async fn what_is_kept_goes_out_and_comes_in_for_the_books_they_may_open() {
+    let t = TestApp::new();
+    for item in [BOOK, OTHER] {
+        assert_eq!(t.add(ANN, item, highlight(1, 0.5)).await.0, 201);
+    }
+    t.add(BOB, BOOK, json!({ "kind": "bookmark", "chapter": 3, "pos": 3 })).await;
+    let out = async |user| serde_json::from_slice::<Value>(&notes::export_kept(&t.app, &t.host(user), user).await.unwrap()).unwrap();
+    let all = out(ANN).await;
+    assert_eq!(all["items"].as_object().unwrap().len(), 2);
+    assert_eq!(all["items"][BOOK]["notes"][0]["quote"], "some words");
+    assert_eq!(out(BOB).await["items"][BOOK]["bookmarks"].as_array().unwrap().len(), 1, "only their own");
+    t.server.hide(ANN, OTHER);
+    assert_eq!(out(ANN).await["items"].as_object().unwrap().keys().collect::<Vec<_>>(), [BOOK]);
+    // Bob may not open the other book, so nothing about it is taken.
+    t.server.hide(BOB, OTHER);
+    let taken = async |body: Vec<u8>| got(200, notes::import_kept(&t.app, &t.host(BOB), BOB, &body).await);
+    assert_eq!(taken(bytes(&all)).await, (200, json!({ "taken": 1 })));
+    assert_eq!(taken(bytes(&all)).await, (200, json!({ "taken": 0 })), "twice is once");
+    assert_eq!(t.list(BOB, BOOK).await.len(), 2);
+    assert!(t.db().notes(BOB, OTHER).unwrap().is_empty());
+    assert_eq!(taken(b"[]".to_vec()).await.0, 400);
+    assert_eq!(taken(vec![b' '; witty_pdf::kept::MOST_KEPT + 1]).await.0, 413);
+}
+
+/// A made-up file with a lock is refused before the reader is given it, and so is its cover.
+#[tokio::test]
+async fn a_locked_file_is_refused_first() {
+    let file = |lock: &str| {
+        format!("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nxref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R {lock} >>\nstartxref\n45\n%%EOF\n").into_bytes()
+    };
+    let files = [
+        ("locked", file("/Encrypt << /Filter /Standard /V 1 /R 2 /P -4 >>")),
+        ("free", file("")),
+        ("damaged", b"no longer a document".to_vec()),
+    ];
+    let t = TestApp::over(Arc::new(Server { files: files.into_iter().map(|(n, f)| (n.to_owned(), f)).collect(), ..Server::default() }));
+    let no = scan::check(&t.app.work, &t.host(ANN), "locked").await.unwrap_err();
+    assert_eq!((no.status, no.code), (423, "PDF423"));
+    assert_eq!(no.message, "this file is protected by a password, so it can't be opened here");
+    assert_eq!(scan::cover(&t.app.work, &t.host(ANN), "locked").await.unwrap(), Cover::None);
+    assert!(scan::check(&t.app.work, &t.host(ANN), "free").await.is_ok());
+    assert!(scan::check(&t.app.work, &t.host(ANN), "damaged").await.is_ok(), "the reader says what is wrong with it");
+    t.server.hide(ANN, "free");
+    assert_eq!(scan::check(&t.app.work, &t.host(ANN), "free").await.unwrap_err().status, 404);
+    assert_eq!(scan::check(&t.app.work, &t.host(ANN), "../x").await.unwrap_err().status, 404);
 }
 
 /// Notes go out as a file and come back on the same book, once, whoever brings them.

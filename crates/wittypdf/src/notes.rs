@@ -20,6 +20,7 @@ use witty_pdf::ink::markdown::{self, Meanings, place_name};
 use witty_pdf::ink::notes::{COLOURS, MOST_BODY, MOST_WORDS, Note, clip, colour_ok};
 use witty_pdf::ink::places::Place;
 use witty_pdf::ink::shared::{Add, Added, List, Listed, MOST_BATCH, MOST_LIST, Remove};
+use witty_pdf::kept::{self, MOST_KEPT};
 use witty_pdf::shelf;
 use witty_pdf::{MAX_READ, Source};
 
@@ -89,7 +90,14 @@ pub async fn remove<H: Hosting>(app: &App, host: &H, user: &str, item: &str, id:
 pub async fn get_place<H: Hosting>(app: &App, host: &H, user: &str, item: &str) -> Result<Value, Fail> {
     let item = item_id(item)?;
     host.visible(item).await?;
-    Ok(app.state.db()?.place(user, item)?.map_or_else(|| json!({}), |p| json!({"place": p})))
+    let own = app.state.db()?.place(user, item)?;
+    // Another app may have told only the host: the newer place is the person's.
+    let place = match (own, host.progress(item, user).await?) {
+        (Some(o), Some(h)) if h.at > o.at => Some(Place { total: o.total.max(h.position), ..h }),
+        (None, Some(h)) => Some(Place { total: h.position, ..h }),
+        (o, _) => o,
+    };
+    Ok(place.map_or_else(|| json!({}), |p| json!({"place": p})))
 }
 
 /// PUT /reader/{item}/place: the reader keeps where the person is. When is the module's to say.
@@ -100,6 +108,44 @@ pub async fn put_place<H: Hosting>(app: &App, host: &H, user: &str, item: &str, 
     app.state.db()?.put_place(user, item, &place)?;
     app.shelves.clear();
     Ok(json!({}))
+}
+
+// ---------------------------------------------------------------- what moves to another computer
+
+/// Whether the person may open the book now. That it couldn't be asked is a failure, never a no.
+async fn theirs<H: Hosting>(host: &H, item: &str) -> Result<bool, Fail> {
+    match host.visible(item).await {
+        Ok(()) => Ok(true),
+        Err(f) if f.status == 404 => Ok(false),
+        Err(f) => Err(f),
+    }
+}
+
+/// GET /kept: everything the person keeps, of the books they may open now.
+pub async fn export_kept<H: Hosting>(app: &App, host: &H, user: &str) -> Result<Vec<u8>, Fail> {
+    let mut items = app.state.db()?.kept(user)?;
+    for id in items.keys().cloned().collect::<Vec<_>>() {
+        if !theirs(host, &id).await? {
+            items.remove(&id);
+        }
+    }
+    kept::write(&items).ok_or_else(|| Fail::too_big("there is more than one document holds: save the notes of each book as a file"))
+}
+
+/// POST /kept: joins such a document with what the person has. A book they may not open gets nothing.
+pub async fn import_kept<H: Hosting>(app: &App, host: &H, user: &str, body: &[u8]) -> Result<Value, Fail> {
+    if body.len() > MOST_KEPT {
+        return Err(Fail::too_big("the document is more than 32 MB"));
+    }
+    let items = kept::read(body).ok_or_else(|| Fail::bad("that isn't a document of notes"))?;
+    let mut taken = 0;
+    for (item, k) in &items {
+        if item_id(item).is_ok() && theirs(host, item).await? {
+            taken += app.state.db()?.take_kept(user, item, k)?;
+        }
+    }
+    app.shelves.clear();
+    Ok(json!({"taken": taken}))
 }
 
 // ---------------------------------------------------------------- which copy a book is

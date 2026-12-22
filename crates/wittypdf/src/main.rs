@@ -26,6 +26,8 @@ mod define;
 mod host;
 mod model;
 mod notes;
+mod pages;
+mod room;
 mod routes;
 mod scan;
 #[cfg(test)]
@@ -57,6 +59,7 @@ async fn forget(app: Arc<App>, event: Event) -> Result<(), Problem> {
 
 /// A PDF was added or changed: its first page becomes the item's poster.
 async fn item_changed(app: Arc<App>, cx: Cx, event: Event) -> Result<(), Problem> {
+    app.last.clear();
     app.shelves.clear();
     match scan::on_item(&app.work, &routes::host(&cx), &event.data).await {
         Ok(scan::Cover::Refused) => tracing::debug!(cat = "library", "the server doesn't let the module set a book's picture"),
@@ -70,6 +73,7 @@ async fn item_changed(app: Arc<App>, cx: Cx, event: Event) -> Result<(), Problem
 
 /// A book is gone from the library.
 fn item_removed(app: &App, event: &Event) {
+    app.last.clear();
     app.shelves.clear();
     if let (Some(item), Some(db)) = (event.data.get("item").and_then(Value::as_str), app.state.open_db())
         && let Err(e) = db.forget_print(item)
@@ -126,9 +130,17 @@ fn share(module: Module, app: &Arc<App>) -> Module {
         })
 }
 
+/// Counts what this program holds, so the one that draws can be held to its share.
+#[global_allocator]
+static MEMORY: cap::Cap<std::alloc::System> = cap::Cap::new(std::alloc::System, usize::MAX);
+
+fn main() -> std::process::ExitCode {
+    if std::env::args().nth(1).as_deref() == Some(room::ARG) { room::draw(&MEMORY) } else { module() }
+}
+
 // One thread is enough for work that is mostly waiting, and it keeps the module small.
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> std::process::ExitCode {
+async fn module() -> std::process::ExitCode {
     let app = Arc::new(App::new(state::State::new(witty::data())));
     // Each handler holds the app, and hands a copy to every call.
     let [a, b, c, d, e, f, g, h, i] = std::array::from_fn::<Arc<App>, 9, _>(|_| app.clone());

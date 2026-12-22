@@ -1,6 +1,6 @@
 # WittyPDF
 
-A PDF reader for WittyMediaServer, for papers, textbooks and scans.
+A PDF reader for papers, textbooks and scans.
 
 - A shelf of your PDFs with covers: what you're reading, the next of a series, authors and genres.
 - Pages drawn from the file as you scroll, with selectable text, zoom, one or two pages across, and page colours.

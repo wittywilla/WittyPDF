@@ -5,6 +5,510 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/reader/{item}/info": {
+      "get": {
+        "operationId": "readerInfo",
+        "summary": "How many pages a PDF has, and its contents.",
+        "description": "For an app that draws the pages itself, about a book the person may open. An entry's `href` is a page's number, from 0; a level of depth is two spaces in the title.",
+        "x-witty-auth": "host",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the item's id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such book or page, or not for this person.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The page is too large to be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The PDF is damaged.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The PDF is protected by a password (PDF423).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "It couldn't be read just now.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reader/{item}/pages/{n}": {
+      "get": {
+        "operationId": "readerPage",
+        "summary": "One page as a picture.",
+        "description": "The page drawn on white, as a JPEG of at most 16 MB. A picture has at most 8 million pixels: a very long page comes narrower than it was asked for.",
+        "x-witty-auth": "host",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the item's id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The page, from 0.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "required": false,
+            "description": "How many pixels wide; 1600 when left out.",
+            "schema": {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 3000,
+              "default": 1600
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No width a page is drawn in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such book or page, or not for this person.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The page is too large to be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The PDF is damaged.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The PDF is protected by a password (PDF423).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "It couldn't be read just now.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reader/{item}/pages/{n}/words": {
+      "get": {
+        "operationId": "readerWords",
+        "summary": "The words of one page, with where they are.",
+        "description": "In the order the page has them, at most 2,000 an answer; `next` is the `from` that goes on. Places are in points from the top left corner of the page as it is shown, the same as `sizes` of readerInfo. A scan has no words.",
+        "x-witty-auth": "user",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the item's id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The page, from 0.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The first word wanted, from 0.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The words.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageWords"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from` isn't a number.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody asks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such book or page, or not for this person.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The page is too large to be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The PDF is damaged.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The PDF is protected by a password (PDF423).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "It couldn't be read just now.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reader/{item}/chapter": {
+      "get": {
+        "operationId": "readerChapter",
+        "summary": "Not for PDFs.",
+        "description": "A PDF has pages, not chapters: always answered with WM4016 (409).",
+        "x-witty-auth": "host",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the item's id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "A chapter's path.",
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Never for a PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Empty"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such book or page, or not for this person.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A PDF has no chapters (WM4016).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "It couldn't be read just now.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reader/{item}/search": {
+      "get": {
+        "operationId": "readerSearch",
+        "summary": "Finds words in a PDF.",
+        "description": "At most 200 hits in the order of the pages. A hit's `chapter` is its page, from 0.",
+        "x-witty-auth": "host",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the item's id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "What to find.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchHits"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nothing to find was said.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such book or page, or not for this person.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The page is too large to be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The PDF is damaged.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The PDF is protected by a password (PDF423).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "It couldn't be read just now.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The book is long and still being read (PDF503): the next search goes on from there.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/reader/{item}/annotations": {
       "get": {
         "operationId": "listAnnotations",
@@ -16,7 +520,7 @@
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -35,7 +539,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -69,14 +573,14 @@
       "post": {
         "operationId": "addAnnotation",
         "summary": "Adds a bookmark, highlight or ink stroke.",
-        "description": "For a book the person may open. `kind` is required. `chapter` is the page, counting from 0, and `pos` is the page plus how far down it (a fraction); `data` is a highlight's boxes or an ink stroke, as JSON text, at most 256 KB. At most 20000 on a book for each person. The server's number and the time are made here.",
+        "description": "For a book the person may open. `kind` is required. `chapter` is the page, counting from 0, and `pos` is the page plus how far down it (a fraction); `data` is a highlight's boxes or an ink stroke, as JSON text, at most 256 KB. At most 20000 on a book for each person. Its number and the time are made here.",
         "x-witty-auth": "user",
         "parameters": [
           {
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -117,7 +621,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -180,7 +684,7 @@
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -231,7 +735,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -282,7 +786,7 @@
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -311,7 +815,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -347,7 +851,7 @@
       "get": {
         "operationId": "getReaderSettings",
         "summary": "The person's reading choices.",
-        "description": "Zoom, two pages and page colour are the ones the settings page has, as the server keeps them (with their defaults); the rest are the reader's own (what the pen is, what the highlight colours mean, a zoom for one book), kept here, at most 16 KB written out.",
+        "description": "Zoom, two pages and page colour are the ones the settings page has, as the app keeps them (with their defaults); the rest are the reader's own (what the pen is, what the highlight colours mean, a zoom for one book), kept here, at most 16 KB written out.",
         "x-witty-auth": "user",
         "responses": {
           "200": {
@@ -361,7 +865,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -421,7 +925,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -494,7 +998,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -504,7 +1008,7 @@
             }
           },
           "404": {
-            "description": "An administrator switched the dictionary off (WM4017).",
+            "description": "The dictionary is switched off (WM4017).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -547,7 +1051,7 @@
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -566,7 +1070,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -586,7 +1090,7 @@
             }
           },
           "500": {
-            "description": "The server failed.",
+            "description": "It couldn't be done just now.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -609,7 +1113,7 @@
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -628,7 +1132,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -648,7 +1152,7 @@
             }
           },
           "500": {
-            "description": "The server failed.",
+            "description": "It couldn't be done just now.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -669,7 +1173,7 @@
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -709,7 +1213,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -729,7 +1233,7 @@
             }
           },
           "500": {
-            "description": "The server failed.",
+            "description": "It couldn't be done just now.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -753,7 +1257,7 @@
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -772,7 +1276,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -802,7 +1306,7 @@
             }
           },
           "500": {
-            "description": "The server failed.",
+            "description": "It couldn't be done just now.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -823,7 +1327,7 @@
             "name": "item",
             "in": "path",
             "required": true,
-            "description": "The book: the server's id for the item.",
+            "description": "The book: the item's id.",
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -864,7 +1368,7 @@
             }
           },
           "401": {
-            "description": "Nobody is signed in.",
+            "description": "Nobody asks.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -904,7 +1408,220 @@
             }
           },
           "500": {
-            "description": "The server failed.",
+            "description": "It couldn't be done just now.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reader/{item}/check": {
+      "get": {
+        "operationId": "checkBook",
+        "summary": "Whether the reader may open a book.",
+        "description": "The reader asks before it opens the file. A file with a lock is refused, also when it would open without a password.",
+        "x-witty-auth": "user",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The book: the item's id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It may be opened.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody asks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such book, or not this person's to open.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The file is protected by a password.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The file couldn't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kept": {
+      "get": {
+        "operationId": "exportKept",
+        "summary": "Everything the person keeps, to take elsewhere.",
+        "description": "Their bookmarks, notes and places in the books they may open now.",
+        "x-witty-auth": "user",
+        "x-witty-max-answer": "32MB",
+        "responses": {
+          "200": {
+            "description": "By book.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kept"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody asks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This profile may not read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "There is more than one document holds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "importKept",
+        "summary": "Takes in what was exported.",
+        "description": "Entries go by their `id`, and the one changed last stays, so the same document may be sent twice. What is of books the person may not open is left out.",
+        "x-witty-auth": "user",
+        "x-witty-max-body": 33554432,
+        "requestBody": {
+          "required": true,
+          "description": "What exportKept answered.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Kept"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many entries were new or newer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Taken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't such a document.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody asks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This profile may not read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The document is more than 32 MB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1414,6 +2131,285 @@
           "note": {
             "type": "string",
             "description": "Cut to 10,000 characters."
+          }
+        }
+      },
+      "Kept": {
+        "type": "object",
+        "description": "What a person keeps, by book.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "object",
+            "description": "By the book's item id.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/KeptBook"
+            }
+          }
+        }
+      },
+      "KeptBook": {
+        "type": "object",
+        "description": "What is kept of one book.",
+        "properties": {
+          "bookmarks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeptEntry"
+            }
+          },
+          "notes": {
+            "type": "array",
+            "description": "Highlights and handwriting.",
+            "items": {
+              "$ref": "#/components/schemas/KeptEntry"
+            }
+          },
+          "reading": {
+            "type": "object",
+            "description": "The place in it.",
+            "properties": {
+              "position": {
+                "type": "number",
+                "description": "The page from 0, and how far down it."
+              },
+              "total": {
+                "type": "number",
+                "description": "How many pages there are."
+              },
+              "done": {
+                "type": "boolean",
+                "description": "Whether it was finished."
+              },
+              "at": {
+                "type": "string",
+                "description": "When it was reached, RFC 3339."
+              }
+            }
+          }
+        }
+      },
+      "KeptEntry": {
+        "type": "object",
+        "description": "One bookmark, highlight or stroke. Fields the module doesn't know are kept and given back.",
+        "required": [
+          "id",
+          "place"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stays the same wherever the entry goes.",
+            "maxLength": 64
+          },
+          "at": {
+            "type": "string",
+            "description": "When it was last changed, RFC 3339."
+          },
+          "made": {
+            "type": "string",
+            "description": "When it was made, RFC 3339."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is.",
+            "enum": [
+              "bookmark",
+              "highlight",
+              "ink"
+            ]
+          },
+          "place": {
+            "type": "string",
+            "description": "The page from 0, and how far down it: `3.25`."
+          },
+          "quote": {
+            "type": "string",
+            "description": "The words that are marked."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "The text before them."
+          },
+          "suffix": {
+            "type": "string",
+            "description": "The text after them."
+          },
+          "colour": {
+            "type": "string",
+            "description": "A colour's name, or `#rrggbb`."
+          },
+          "text": {
+            "type": "string",
+            "description": "What the person wrote."
+          },
+          "data": {
+            "type": "string",
+            "description": "The boxes of a highlight or a stroke, as JSON text."
+          }
+        }
+      },
+      "Taken": {
+        "type": "object",
+        "required": [
+          "taken"
+        ],
+        "properties": {
+          "taken": {
+            "type": "integer",
+            "description": "How many entries were new or newer."
+          }
+        }
+      },
+      "BookInfo": {
+        "type": "object",
+        "description": "What a PDF has, for whoever draws its pages.",
+        "required": [
+          "pages",
+          "toc",
+          "sizes"
+        ],
+        "properties": {
+          "pages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sizes": {
+            "type": "array",
+            "description": "Each page's width and height as it is shown, in points.",
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "toc": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An entry of the contents.",
+              "required": [
+                "title",
+                "href"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "href": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          }
+        }
+      },
+      "PageWords": {
+        "type": "object",
+        "description": "Words of a page.",
+        "required": [
+          "width",
+          "height",
+          "words"
+        ],
+        "properties": {
+          "width": {
+            "type": "number",
+            "description": "The page's width in points."
+          },
+          "height": {
+            "type": "number",
+            "description": "The page's height in points."
+          },
+          "words": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "type": "object",
+              "description": "A word, and the box around it.",
+              "required": [
+                "text",
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "There are more words, from this one on."
+          }
+        }
+      },
+      "SearchHits": {
+        "type": "object",
+        "description": "Where the words are.",
+        "required": [
+          "hits"
+        ],
+        "properties": {
+          "hits": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "description": "One match.",
+              "required": [
+                "chapter",
+                "snippet",
+                "quote",
+                "prefix"
+              ],
+              "properties": {
+                "chapter": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

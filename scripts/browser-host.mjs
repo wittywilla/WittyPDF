@@ -94,6 +94,7 @@ const answers = {
   'reader.file': () => ({ url: location.origin + '/api/reader/file?ticket=' + (new URLSearchParams(location.search).get('doc') || 'main'), size: 0 }),
   'reader.progress': (p) => { window.__log.push(['progress', p.position, p.total]); return {} },
   'reader.report': (p) => { window.__log.push(['report', p.level, p.message]); return {} },
+  open: (p) => { window.__log.push(['open', p.url]); return { opened: true } },
   notify: (p) => { window.__log.push(['notify', p.text]); return {} },
   save: (p) => { window.__log.push(['save', p.name, p.type]); return { saved: true } },
   close: () => { window.__log.push(['close']); return {} },
@@ -164,6 +165,7 @@ export function fixtures(module, state = { annotations: [], settings: {}, next: 
         case 'removeAnnotation': state.annotations = state.annotations.filter((x) => x.id !== Number(path.id)); return json({})
         case 'getReaderSettings': return json({ values: state.settings, define: true, files: true })
         case 'putReaderSettings': state.settings = { ...state.settings, ...b.values }; return json({ values: state.settings })
+        case 'checkBook': return json({})
         case 'getPlace': return json({ place: state.places?.[path.item] ?? null })
         case 'putPlace': (state.places ??= {})[path.item] = b; return json({})
         case 'saveNotesFile': return json({ format: 'witty-notes', version: 1, made: 0, books: [] })
