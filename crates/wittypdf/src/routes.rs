@@ -1,24 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The module's own routes (`api.json`): a person's notes on a book, their reading choices and the
-//! dictionary. The server passes them on at /api/v2/modules/wittypdf/..., once it has checked that
+//! The module's own routes (`api.json`): a person's notes on a book and their place in it ([`notes`]), their reading
+//! choices and the dictionary. The server passes them on at /api/v2/modules/wittypdf/..., once it has checked that
 //! someone is signed in. Everything is that person's own: a number that is someone else's is
 //! nothing found.
 
 use crate::define::{self, Dictionary, Online};
-use crate::host::{CxHost, Hosting};
-use crate::model::{Ann, Fail, Input, MAX_PER_BOOK, MAX_PER_PERSON, MAX_SETTINGS};
+use crate::host::{ClientHost, Hosting};
+use crate::model::{Fail, MAX_SETTINGS};
+use crate::notes;
+use crate::scan::Work;
+use crate::sources::{Shelves, escape};
 use crate::state::State;
-use crate::store::Db;
 use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use witty::{
     Cx,
-    web::{IntoResponse, Path, Query, Response, Router, StatusCode, get, header, put},
+    module::PersonKindsOff,
+    web::{BodyStream, IntoResponse, Path, Query, Response, Router, StatusCode, get, header, put},
 };
+use witty_pdf::ink::file::MOST_FILE;
+use witty_pdf::store::Db;
 
 /// Every route, as `api.json` names them: the method, the path and the operation.
 #[cfg(test)]
@@ -27,6 +32,11 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/reader/{item}/annotations", "addAnnotation"),
     ("PUT", "/reader/{item}/annotations/{id}", "updateAnnotation"),
     ("DELETE", "/reader/{item}/annotations/{id}", "removeAnnotation"),
+    ("GET", "/reader/{item}/notes.md", "exportNotes"),
+    ("GET", "/reader/{item}/notes.json", "saveNotesFile"),
+    ("POST", "/reader/{item}/notes.json", "addNotesFile"),
+    ("GET", "/reader/{item}/place", "getPlace"),
+    ("PUT", "/reader/{item}/place", "putPlace"),
     ("GET", "/reader/settings", "getReaderSettings"),
     ("PUT", "/reader/settings", "putReaderSettings"),
     ("GET", "/reader/define", "define"),
@@ -40,16 +50,28 @@ pub const PERSON_KEYS: &[&str] = &["zoom", "twoPages", "pageColour"];
 pub struct App {
     /// The data folder and its database.
     pub state: State,
+    /// Drawing covers and summing files, one at a time.
+    pub work: Work,
+    /// The shelves people have open.
+    pub shelves: Shelves,
 }
 
-/// Who is asking: the server's id for the person.
+impl App {
+    /// An app over the module's data folder.
+    pub fn new(state: State) -> Self {
+        Self { state, work: Work::default(), shelves: Shelves::default() }
+    }
+}
+
+/// Who is asking: the server's id for the person. A profile that may not read is given nothing, as on the shelf.
 pub fn who_of(person: Option<&witty::module::Person>) -> Result<&str, Fail> {
-    person.map(|p| p.id.as_str()).filter(|id| !id.is_empty()).ok_or_else(Fail::signed_out)
+    let p = person.filter(|p| !p.id.is_empty()).ok_or_else(Fail::signed_out)?;
+    if p.kinds_off.contains(&PersonKindsOff::Read) { Err(Fail::not_found()) } else { Ok(&p.id) }
 }
 
-/// A number in an address, or nothing found.
-fn number(s: &str) -> Result<i64, Fail> {
-    s.parse::<i64>().ok().filter(|&n| n > 0).ok_or_else(Fail::not_found)
+/// The server, as the module and as the person who asked.
+pub fn host(cx: &Cx) -> ClientHost {
+    ClientHost { module: cx.host_as_module().clone(), person: cx.host().clone() }
 }
 
 /// An answer in JSON that nobody keeps.
@@ -61,43 +83,6 @@ fn reply(status: u16, v: &Value) -> Response {
 
 /// What a route answers: the status and the JSON.
 pub type Done = Result<(u16, Value), Fail>;
-
-/// GET /reader/{item}/annotations: `{annotations}`, by place.
-pub fn do_list(db: &Db, user: &str, item: &str) -> Done {
-    let item = number(item)?;
-    Ok((200, json!({ "annotations": db.list(user, item)? })))
-}
-
-/// POST /reader/{item}/annotations: `{annotation}`.
-pub async fn do_add<H: Hosting>(db: &Db, host: &H, user: &str, item: &str, body: &[u8]) -> Done {
-    let item = number(item)?;
-    let new = Input::parse(body)?.into_new()?;
-    if !host.can_open(item).await? {
-        return Err(Fail::not_found());
-    }
-    match db.add(user, item, &new, MAX_PER_BOOK, MAX_PER_PERSON)? {
-        Some(a) => Ok((201, json!({ "annotation": a }))),
-        None => Err(Fail::full("there are as many notes on this book as may be kept")),
-    }
-}
-
-/// PUT /reader/{item}/annotations/{id}: `{annotation}`; what the body leaves out stays.
-pub fn do_update(db: &Db, user: &str, item: &str, id: &str, body: &[u8]) -> Done {
-    let (item, id) = (number(item)?, number(id)?);
-    let patch = Input::parse(body)?;
-    let was = db.get(user, item, id)?.ok_or_else(Fail::not_found)?;
-    let now: Ann = patch.over(was);
-    if !db.update(user, item, &now)? {
-        return Err(Fail::not_found());
-    }
-    Ok((200, json!({ "annotation": now })))
-}
-
-/// DELETE /reader/{item}/annotations/{id}
-pub fn do_delete(db: &Db, user: &str, item: &str, id: &str) -> Done {
-    let (item, id) = (number(item)?, number(id)?);
-    if db.delete(user, item, id)? { Ok((200, json!({}))) } else { Err(Fail::not_found()) }
-}
 
 /// A choice's name: letters, digits and a few marks, 1 to 64 of them.
 fn valid_name(k: &str) -> bool {
@@ -133,9 +118,11 @@ async fn choices<H: Hosting>(db: &Db, host: &H, user: &str) -> Result<Map<String
     Ok(out)
 }
 
-/// GET /reader/settings: `{values, define}`; `define` says this module has a dictionary, so the reader offers Define.
+/// GET /reader/settings: `{values, define, files}`; `define` says there is a dictionary, so the reader offers Define, and
+/// `files` that notes can be saved as a file and brought back.
 pub async fn do_get_settings<H: Hosting>(db: &Db, host: &H, user: &str) -> Done {
-    Ok((200, json!({ "values": choices(db, host, user).await?, "define": true })))
+    let define = define::dictionary_on(host).await;
+    Ok((200, json!({ "values": choices(db, host, user).await?, "define": define, "files": true })))
 }
 
 #[derive(Deserialize)]
@@ -189,7 +176,11 @@ pub async fn do_put_settings<H: Hosting>(db: &Db, host: &H, user: &str, body: &[
 }
 
 /// GET /reader/define?word=: `{definitions}`; none for a word the dictionary doesn't know.
-pub async fn do_define<D: Dictionary>(db: &Db, dict: &D, word: Option<&str>) -> Done {
+/// Nothing at all when an administrator switched the dictionary off.
+pub async fn do_define<H: Hosting, D: Dictionary>(db: &Db, host: &H, dict: &D, word: Option<&str>) -> Done {
+    if !define::dictionary_on(host).await {
+        return Err(Fail::no_dictionary());
+    }
     let defs = define::define(db, dict, word.ok_or_else(|| Fail::bad("word is what to look up"))?).await?;
     Ok((200, json!({ "definitions": defs })))
 }
@@ -201,15 +192,11 @@ fn done(d: Done) -> Result<Response, Fail> {
 type AppState = witty::web::State<Arc<App>>;
 
 async fn list_annotations(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>) -> Result<Response, Fail> {
-    let user = who_of(cx.person())?;
-    let db = app.state.db()?;
-    done(do_list(&db, user, &item))
+    Ok(reply(200, &notes::list(&app, &host(&cx), who_of(cx.person())?, &item).await?))
 }
 
 async fn add_annotation(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>, body: Bytes) -> Result<Response, Fail> {
-    let user = who_of(cx.person())?;
-    let db = app.state.db()?;
-    done(do_add(&db, &CxHost(&cx), user, &item, &body).await)
+    Ok(reply(201, &notes::add(&app, &host(&cx), who_of(cx.person())?, &item, &body).await?))
 }
 
 async fn update_annotation(
@@ -218,34 +205,77 @@ async fn update_annotation(
     Path((item, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<Response, Fail> {
-    let user = who_of(cx.person())?;
-    let db = app.state.db()?;
-    done(do_update(&db, user, &item, &id, &body))
+    Ok(reply(200, &notes::update(&app, &host(&cx), who_of(cx.person())?, &item, &id, &body).await?))
 }
 
 async fn delete_annotation(witty::web::State(app): AppState, cx: Cx, Path((item, id)): Path<(String, String)>) -> Result<Response, Fail> {
+    Ok(reply(200, &notes::remove(&app, &host(&cx), who_of(cx.person())?, &item, &id).await?))
+}
+
+/// A file to save under a name.
+fn as_file((name, text): (String, String), mime: &str) -> Response {
+    let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() && !matches!(c, '"' | '\\') || c == ' ' { c } else { '_' }).collect();
+    let h = [
+        (header::CONTENT_TYPE, mime.to_owned()),
+        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", escape(&name))),
+        (header::CACHE_CONTROL, "no-store".to_owned()),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+    ];
+    (StatusCode::OK, h, text).into_response()
+}
+
+async fn export_notes(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
-    let db = app.state.db()?;
-    done(do_delete(&db, user, &item, &id))
+    Ok(as_file(notes::save_markdown(&app, &host(&cx), cx.host(), user, &item).await?, "text/markdown; charset=utf-8"))
+}
+
+async fn save_notes_file(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>) -> Result<Response, Fail> {
+    let user = who_of(cx.person())?;
+    Ok(as_file(notes::save_file(&app, &host(&cx), cx.host(), user, &item).await?, "application/json"))
+}
+
+async fn add_notes_file(
+    witty::web::State(app): AppState,
+    cx: Cx,
+    Path(item): Path<String>,
+    mut body: BodyStream,
+) -> Result<Response, Fail> {
+    let user = who_of(cx.person())?;
+    // Read by its pieces: a whole body is only taken up to 2 MB. One byte over the most is refused as too large.
+    let mut text = Vec::new();
+    while text.len() <= MOST_FILE
+        && let Some(piece) = body.next().await
+    {
+        text.extend_from_slice(&piece.map_err(|_| Fail::bad("the file didn't arrive whole"))?);
+    }
+    Ok(reply(200, &notes::add_file(&app, &host(&cx), cx.host(), user, &item, &text).await?))
+}
+
+async fn get_place(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>) -> Result<Response, Fail> {
+    Ok(reply(200, &notes::get_place(&app, &host(&cx), who_of(cx.person())?, &item).await?))
+}
+
+async fn put_place(witty::web::State(app): AppState, cx: Cx, Path(item): Path<String>, body: Bytes) -> Result<Response, Fail> {
+    Ok(reply(200, &notes::put_place(&app, &host(&cx), who_of(cx.person())?, &item, &body).await?))
 }
 
 async fn get_settings(witty::web::State(app): AppState, cx: Cx) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
     let db = app.state.db()?;
-    done(do_get_settings(&db, &CxHost(&cx), user).await)
+    done(do_get_settings(&db, &host(&cx), user).await)
 }
 
 async fn put_settings(witty::web::State(app): AppState, cx: Cx, body: Bytes) -> Result<Response, Fail> {
     let user = who_of(cx.person())?;
     let db = app.state.db()?;
-    done(do_put_settings(&db, &CxHost(&cx), user, &body).await)
+    done(do_put_settings(&db, &host(&cx), user, &body).await)
 }
 
 async fn define_word(witty::web::State(app): AppState, cx: Cx, Query(q): Query<Vec<(String, String)>>) -> Result<Response, Fail> {
     who_of(cx.person())?;
     let word = q.iter().find(|(k, _)| k == "word").map(|(_, v)| v.as_str());
     let db = app.state.db()?;
-    done(do_define(&db, &Online, word).await)
+    done(do_define(&db, &host(&cx), &Online, word).await)
 }
 
 /// The routes, over the module's state.
@@ -253,6 +283,9 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/reader/{item}/annotations", get(list_annotations).post(add_annotation))
         .route("/reader/{item}/annotations/{id}", put(update_annotation).delete(delete_annotation))
+        .route("/reader/{item}/notes.md", get(export_notes))
+        .route("/reader/{item}/notes.json", get(save_notes_file).post(add_notes_file))
+        .route("/reader/{item}/place", get(get_place).put(put_place))
         .route("/reader/settings", get(get_settings).put(put_settings))
         .route("/reader/define", get(define_word))
         .with_state(app)

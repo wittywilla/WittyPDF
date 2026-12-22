@@ -7,20 +7,35 @@
 //! `api.json`.
 
 use crate::define::{self, Dictionary};
-use crate::host::Hosting;
-use crate::model::{Fail, MAX_ANN_BODY, MAX_DATA, MAX_PER_BOOK, MAX_PER_PERSON, MAX_SETTINGS};
-use crate::routes::{self, ROUTES, who_of};
+use crate::host::{FileId, FileRef, Hosting, ItemInfo, Put};
+use crate::model::{Fail, MAX_SETTINGS};
+use crate::notes;
+use crate::routes::{self, App, ROUTES, who_of};
+use crate::scan::{self, Cover};
+use crate::sources::{Fut, Library, Viewer};
 use crate::state::State;
-use crate::store::Db;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use witty::module::Person;
+use witty::Problem;
+use witty::host::{Item, ItemPage, ListItemsParams};
+use witty::module::{Person, PersonKindsOff};
+use witty_pdf::ink::file::{File, Fingerprint};
+use witty_pdf::ink::notes::{MOST_BODY, MOST_DATA, MOST_NOTES, Note};
+use witty_pdf::ink::shared::{Add, List, Remove};
+use witty_pdf::store::Db;
 
 /// The server, as far as the module can tell.
+#[derive(Default)]
 struct Server {
-    /// The books anyone may open.
-    books: HashSet<i64>,
+    /// Each book and the bytes of its file.
+    files: HashMap<String, Vec<u8>>,
+    /// Books that a person may not see.
+    hidden: Mutex<HashSet<(String, String)>>,
+    /// The administrator's settings of the module.
+    settings: Mutex<BTreeMap<String, Value>>,
+    /// The posters that were set.
+    posters: Mutex<HashMap<String, Vec<u8>>>,
     /// What each person has set for themselves.
     mine: Mutex<HashMap<&'static str, Map<String, Value>>>,
     /// Whether WittyInk is installed, and what each person has chosen for the study tools there.
@@ -28,14 +43,88 @@ struct Server {
     ink: Mutex<HashMap<&'static str, witty_ink::Values>>,
 }
 
+impl Server {
+    fn with(books: &[&str], ink_on: bool) -> Arc<Self> {
+        let files = books.iter().map(|b| ((*b).to_owned(), format!("the bytes of {b}").into_bytes())).collect();
+        Arc::new(Self { files, ink_on, ..Self::default() })
+    }
+
+    fn hide(&self, user: &str, item: &str) {
+        self.hidden.lock().unwrap().insert((user.into(), item.into()));
+    }
+
+    fn sees(&self, user: &str, item: &str) -> bool {
+        self.files.contains_key(item) && !self.hidden.lock().unwrap().contains(&(user.into(), item.into()))
+    }
+}
+
+#[derive(Clone)]
 struct FakeHost {
     server: Arc<Server>,
     user: &'static str,
 }
 
+impl FakeHost {
+    fn item_of(&self, id: &str) -> Item {
+        serde_json::from_value(json!({
+            "id": id, "library": "1", "kind": "book", "title": format!("Book {id}"),
+            "files": [{"index": 0, "name": format!("{id}.pdf"), "path": format!("{id}.pdf"), "size": self.server.files[id].len()}],
+            "fields": {"wittypdf.author": "Ann Lee"},
+        }))
+        .unwrap()
+    }
+}
+
+impl Library for FakeHost {
+    fn list<'a>(&'a self, _: &'a ListItemsParams) -> Fut<'a, Result<ItemPage, Problem>> {
+        let mut ids: Vec<&String> = self.server.files.keys().filter(|i| self.server.sees(self.user, i)).collect();
+        ids.sort();
+        let items: Vec<Item> = ids.into_iter().map(|i| self.item_of(i)).collect();
+        Box::pin(async move { Ok(ItemPage { items, ..Default::default() }) })
+    }
+
+    fn get<'a>(&'a self, id: &'a str) -> Fut<'a, Result<Item, Problem>> {
+        Box::pin(
+            async move { if self.server.sees(self.user, id) { Ok(self.item_of(id)) } else { Err(Problem::new(404, "WM2003", "no", "")) } },
+        )
+    }
+
+    fn mark<'a>(&'a self, _: &'a str, _: &'a str, _: bool) -> Fut<'a, Result<(), Problem>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
 impl Hosting for FakeHost {
-    async fn can_open(&self, item: i64) -> Result<bool, Fail> {
-        Ok(self.server.books.contains(&item))
+    async fn item(&self, id: &str) -> Result<ItemInfo, Fail> {
+        let size = self.server.files.get(id).ok_or_else(Fail::not_found)?.len() as u64;
+        let file = FileRef { index: 0, name: format!("{id}.pdf"), path: format!("{id}.pdf"), size };
+        Ok(ItemInfo {
+            id: id.into(),
+            library: "1".into(),
+            kind: "book".into(),
+            title: format!("Book {id}"),
+            files: vec![file],
+            ..Default::default()
+        })
+    }
+
+    async fn visible(&self, id: &str) -> Result<(), Fail> {
+        if self.server.sees(self.user, id) { Ok(()) } else { Err(Fail::not_found()) }
+    }
+
+    async fn read(&self, file: &FileId, start: u64, len: u64) -> Result<Vec<u8>, Fail> {
+        let all = self.server.files.get(&file.item).ok_or_else(Fail::not_found)?;
+        let from = (start as usize).min(all.len());
+        Ok(all[from..(from + len as usize).min(all.len())].to_vec())
+    }
+
+    async fn put_poster(&self, item: &str, _: &str, data: Vec<u8>) -> Result<Put, Fail> {
+        self.server.posters.lock().unwrap().insert(item.into(), data);
+        Ok(Put::Done)
+    }
+
+    async fn settings(&self) -> Result<BTreeMap<String, Value>, Fail> {
+        Ok(self.server.settings.lock().unwrap().clone())
     }
 
     async fn my_settings(&self) -> Result<Map<String, Value>, Fail> {
@@ -104,27 +193,38 @@ impl Dictionary for FakeDict {
 }
 
 const ANN: &str = "2";
-const BOB: &str = "3";
+const BOB: &str = "bob";
 /// The books the stand-in server lets everyone open.
 const BOOK: &str = "10";
-const OTHER: &str = "11";
+const OTHER: &str = "a-name_11";
 
 struct TestApp {
-    state: State,
+    app: App,
     server: Arc<Server>,
     _dir: tempfile::TempDir,
 }
 
+fn bytes(v: &Value) -> Vec<u8> {
+    serde_json::to_vec(v).unwrap()
+}
+
+/// An answer as a route gives it.
+fn got(status: u16, r: Result<Value, Fail>) -> (u16, Value) {
+    unpack(r.map(|v| (status, v)))
+}
+
 impl TestApp {
     fn new() -> Self {
+        Self::over(Server::with(&[BOOK, OTHER], true))
+    }
+
+    fn over(server: Arc<Server>) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let server =
-            Arc::new(Server { books: [10, 11].into_iter().collect(), mine: Mutex::default(), ink_on: true, ink: Mutex::default() });
-        Self { state: State::new(Some(dir.path().join("data"))), server, _dir: dir }
+        Self { app: App::new(State::new(Some(dir.path().join("data")))), server, _dir: dir }
     }
 
     fn db(&self) -> Arc<Db> {
-        self.state.db().unwrap()
+        self.app.state.db().unwrap()
     }
 
     fn host(&self, user: &'static str) -> FakeHost {
@@ -132,17 +232,20 @@ impl TestApp {
     }
 
     async fn add(&self, user: &'static str, item: &str, body: Value) -> (u16, Value) {
-        unpack(routes::do_add(&self.db(), &self.host(user), user, item, &serde_json::to_vec(&body).unwrap()).await)
+        got(201, notes::add(&self.app, &self.host(user), user, item, &bytes(&body)).await)
     }
 
-    fn list(&self, user: &'static str, item: &str) -> Vec<Value> {
-        let (status, v) = unpack(routes::do_list(&self.db(), user, item));
-        assert_eq!(status, 200);
+    async fn list(&self, user: &'static str, item: &str) -> Vec<Value> {
+        let v = notes::list(&self.app, &self.host(user), user, item).await.unwrap();
         v["annotations"].as_array().unwrap().clone()
     }
 
-    fn update(&self, user: &'static str, item: &str, id: &str, body: Value) -> (u16, Value) {
-        unpack(routes::do_update(&self.db(), user, item, id, &serde_json::to_vec(&body).unwrap()))
+    async fn update(&self, user: &'static str, item: &str, id: &str, body: Value) -> (u16, Value) {
+        got(200, notes::update(&self.app, &self.host(user), user, item, id, &bytes(&body)).await)
+    }
+
+    async fn delete(&self, user: &'static str, item: &str, id: &str) -> u16 {
+        got(200, notes::remove(&self.app, &self.host(user), user, item, id).await).0
     }
 
     async fn put(&self, user: &'static str, body: Value) -> (u16, Value) {
@@ -194,8 +297,26 @@ fn manifest_matches_the_program() {
     assert!(m["id"] == "wittypdf" && m["api"] == "7" && m["version"] == env!("CARGO_PKG_VERSION"), "{}", m["id"]);
     assert_eq!(m["server"], ">=0.10.0-alpha <0.11.0");
     let caps: Vec<&str> = m["permissions"].as_array().unwrap().iter().map(|p| p["capability"].as_str().unwrap()).collect();
-    assert_eq!(caps, ["data", "library.read", "network", "features.use"]);
-    assert_eq!(m["permissions"][3]["features"], json!(["reader.ink"]));
+    let wanted = [
+        "data",
+        "features.provide",
+        "features.use",
+        "history.read",
+        "history.write",
+        "library.read",
+        "library.write",
+        "media.read",
+        "network",
+    ];
+    assert_eq!(caps, wanted);
+    let of = |cap: &str| m["permissions"].as_array().unwrap().iter().find(|p| p["capability"] == cap).unwrap().clone();
+    for cap in ["history.read", "history.write", "network"] {
+        assert_eq!(of(cap)["optional"], true, "{cap}: without it the reader still works");
+    }
+    assert_eq!(of("features.use")["features"], json!(["reader.ink"]));
+    assert_eq!(of("features.provide")["features"], json!(["notes.pdf"]));
+    assert_eq!(m["provides"][0]["name"], "notes.pdf");
+    assert_eq!(m["provides"][0]["version"], witty_pdf::ink::shared::VERSION);
     assert_eq!(m["uses"], json!([{ "name": "reader.ink", "range": witty_ink::RANGE, "optional": true }]), "WittyInk is optional");
     for p in m["permissions"].as_array().unwrap() {
         assert!(!p["why"].as_str().unwrap().is_empty());
@@ -204,14 +325,16 @@ fn manifest_matches_the_program() {
     assert_eq!(net["hosts"], json!(["api.dictionaryapi.dev"]), "the dictionary's host, and no other");
     assert!(net.get("any").is_none());
     assert_eq!(m["data"]["personal"], true, "it keeps people's notes, so it must handle user.deleted");
-    assert_eq!(m["data"]["backup"], "library");
+    assert_eq!(m["data"]["backup"], "saves");
     let events: Vec<String> = m["events"]["subscribe"]
         .as_array()
         .unwrap()
         .iter()
         .map(|e| e.as_str().or_else(|| e["type"].as_str()).unwrap().to_owned())
         .collect();
-    assert_eq!(events, [witty::events::USER_DELETED]);
+    use witty::events as ev;
+    assert_eq!(events, [ev::USER_DELETED, ev::LIBRARY_ITEM_ADDED, ev::LIBRARY_ITEM_CHANGED, ev::LIBRARY_ITEM_REMOVED]);
+    assert_eq!(m["extends"]["scan"]["extensions"], json!([witty_pdf::formats::EXTENSION]));
     assert_eq!(m["routes"], "api.json");
     assert_eq!(m["settings"], "settings.json");
     let p = &m["processes"]["main"];
@@ -223,17 +346,31 @@ fn manifest_matches_the_program() {
     assert!(m["views"]["read"]["root"] == "web/dist/read" && m["views"]["read"]["fallback"] == false);
 }
 
-/// The settings page and the reader share these three, so they are `settings.json`'s own.
+/// Every source and command of the pages is answered, and by nothing else.
+#[test]
+fn the_pages_ask_for_what_there_is() {
+    let s: Value = serde_json::from_str(include_str!("../../../screens.json")).unwrap();
+    let names = |list: &str, key: &str| -> Vec<String> {
+        s[list].as_array().unwrap().iter().map(|x| x[key].as_str().unwrap()["wittypdf.".len()..].to_owned()).collect()
+    };
+    assert_eq!(names("sources", "type"), crate::sources::SOURCES);
+    assert_eq!(names("commands", "op"), crate::sources::COMMANDS);
+}
+
+/// The settings page and the reader share these three, so they are `settings.json`'s own. The dictionary's switch is the
+/// administrator's.
 #[test]
 fn person_keys_are_the_settings_of_the_page() {
     let s: Value = serde_json::from_str(include_str!("../../../settings.json")).unwrap();
-    let props = s["properties"].as_object().unwrap();
+    let mut props = s["properties"].as_object().unwrap().clone();
+    let dictionary = props.remove("dictionary").unwrap();
+    assert!(dictionary.get("x-witty-scope").is_none() && dictionary["default"] == true, "{dictionary}");
     let mut names: Vec<&str> = props.keys().map(String::as_str).collect();
     names.sort_unstable();
     let mut keys = routes::PERSON_KEYS.to_vec();
     keys.sort_unstable();
     assert_eq!(names, keys);
-    for (k, p) in props {
+    for (k, p) in &props {
         assert_eq!(p["x-witty-scope"], "person", "{k}");
         // What the route accepts is what the page offers.
         let offered: Vec<Value> = p["enum"].as_array().cloned().unwrap_or_else(|| vec![json!(true), json!(false)]);
@@ -251,6 +388,8 @@ fn who_is_asking() {
     assert_eq!(who_of(Some(&nobody)).unwrap_err().status, 401);
     let ann = Person { id: ANN.into(), ..Person::default() };
     assert_eq!(who_of(Some(&ann)).unwrap(), ANN);
+    let no_books = Person { kinds_off: vec![PersonKindsOff::Read], ..ann };
+    assert_eq!(who_of(Some(&no_books)).unwrap_err().status, 404, "a profile that may not read has no reader");
 }
 
 /// Notes are added, read back by place, changed and removed; the server's number and time are made here.
@@ -265,7 +404,7 @@ async fn annotations_round_trip() {
     assert_eq!(first["prefix"], "", "what isn't said is empty");
     let (_, b) = t.add(ANN, BOOK, json!({ "kind": "bookmark", "chapter": 1, "pos": 1, "quote": "Page 2" })).await;
     let (_, c) = t.add(ANN, BOOK, json!({ "kind": "ink", "chapter": 4, "pos": 4.1, "color": "#0a2a7a", "data": "{\"t\":\"pen\"}" })).await;
-    let listed = t.list(ANN, BOOK);
+    let listed = t.list(ANN, BOOK).await;
     let places: Vec<f64> = listed.iter().map(|a| a["pos"].as_f64().unwrap()).collect();
     assert_eq!(places, [1.0, 4.1, 4.5], "by place in the book");
     assert_eq!(listed[0]["id"], b["annotation"]["id"]);
@@ -273,17 +412,14 @@ async fn annotations_round_trip() {
     assert_eq!(listed[1]["id"], c["annotation"]["id"]);
 
     let id = first["id"].as_i64().unwrap().to_string();
-    let (s, u) = t.update(ANN, BOOK, &id, json!({ "color": "green", "note": "check this" }));
-    assert_eq!(s, 200, "{u}");
-    assert_eq!(u["annotation"]["color"], "green");
-    assert_eq!(u["annotation"]["quote"], "some words", "what the body leaves out stays");
-    assert_eq!(u["annotation"]["kind"], "highlight", "the kind can't change");
-    let (_, again) = t.update(ANN, BOOK, &id, json!({ "kind": "bookmark", "data": "" }));
-    assert_eq!(again["annotation"]["kind"], "highlight");
-    assert!(again["annotation"].get("data").is_none(), "an empty data takes it away");
-    assert_eq!(unpack(routes::do_delete(&t.db(), ANN, BOOK, &id)).0, 200);
-    assert_eq!(t.list(ANN, BOOK).len(), 2);
-    assert_eq!(unpack(routes::do_delete(&t.db(), ANN, BOOK, &id)).0, 404, "already gone");
+    assert_eq!(t.update(ANN, BOOK, &id, json!({ "color": "green", "note": "check this" })).await.0, 200);
+    assert_eq!(t.update(ANN, BOOK, &id, json!({ "note": "check that", "quote": "not these", "kind": "bookmark" })).await.0, 200);
+    let now = t.list(ANN, BOOK).await.into_iter().find(|a| a["id"] == first["id"]).unwrap();
+    assert_eq!((&now["color"], &now["note"]), (&json!("green"), &json!("check that")), "what the body leaves out stays");
+    assert_eq!((&now["quote"], &now["kind"]), (&json!("some words"), &json!("highlight")), "nothing else can change");
+    assert_eq!(t.delete(ANN, BOOK, &id).await, 200);
+    assert_eq!(t.list(ANN, BOOK).await.len(), 2);
+    assert_eq!(t.delete(ANN, BOOK, &id).await, 404, "already gone");
 
     // A number is never used twice, so an undo that adds again gets a new one.
     let (_, d) = t.add(ANN, BOOK, highlight(0, 0.0)).await;
@@ -297,59 +433,67 @@ async fn each_person_has_their_own() {
     let t = TestApp::new();
     let (_, a) = t.add(ANN, BOOK, highlight(2, 0.1)).await;
     let id = a["annotation"]["id"].as_i64().unwrap().to_string();
-    assert!(t.list(BOB, BOOK).is_empty(), "bob sees nothing of ann's");
-    assert_eq!(t.update(BOB, BOOK, &id, json!({ "note": "mine now" })).0, 404);
-    assert_eq!(unpack(routes::do_delete(&t.db(), BOB, BOOK, &id)).0, 404);
-    assert_eq!(t.update(ANN, OTHER, &id, json!({ "note": "wrong book" })).0, 404, "another book's number");
-    assert_eq!(unpack(routes::do_delete(&t.db(), ANN, OTHER, &id)).0, 404);
-    let kept = t.list(ANN, BOOK);
+    assert!(t.list(BOB, BOOK).await.is_empty(), "bob sees nothing of ann's");
+    assert_eq!(t.update(BOB, BOOK, &id, json!({ "note": "mine now" })).await.0, 404);
+    assert_eq!(t.delete(BOB, BOOK, &id).await, 404);
+    assert_eq!(t.update(ANN, OTHER, &id, json!({ "note": "wrong book" })).await.0, 404, "another book's number");
+    assert_eq!(t.delete(ANN, OTHER, &id).await, 404);
+    let kept = t.list(ANN, BOOK).await;
     assert!(kept.len() == 1 && kept[0]["note"] == "", "ann's is untouched: {kept:?}");
     // Both have a first note of their own, and the same page doesn't mix them.
     let (_, b) = t.add(BOB, BOOK, highlight(2, 0.1)).await;
     assert_ne!(a["annotation"]["id"], b["annotation"]["id"]);
-    assert_eq!(t.list(ANN, BOOK).len(), 1);
-    assert_eq!(t.list(BOB, BOOK).len(), 1);
-    assert!(t.list(ANN, OTHER).is_empty(), "notes belong to one book");
+    assert_eq!(t.list(ANN, BOOK).await.len(), 1);
+    assert_eq!(t.list(BOB, BOOK).await.len(), 1);
+    assert!(t.list(ANN, OTHER).await.is_empty(), "notes belong to one book");
 }
 
-/// A book that doesn't exist, or one the person can't open, takes no notes; an address that isn't
-/// a number is nothing found, never an error of ours.
+/// A book that doesn't exist, or one the person can't open (any more), gives and takes nothing, on every route; an address
+/// that isn't an item's id is nothing found, never an error of ours.
 #[tokio::test]
 async fn books_that_are_not_theirs_to_open() {
     let t = TestApp::new();
-    assert_eq!(t.add(ANN, "99", highlight(0, 0.0)).await.0, 404, "a book the server won't show");
-    for bad in ["abc", "0", "-3", "1.5", "", "99999999999999999999"] {
-        assert_eq!(t.add(ANN, bad, highlight(0, 0.0)).await.0, 404, "{bad:?}");
-        assert_eq!(unpack(routes::do_list(&t.db(), ANN, bad)).0, 404, "{bad:?}");
-        assert_eq!(t.update(ANN, BOOK, bad, json!({})).0, 404, "{bad:?}");
+    let (_, a) = t.add(ANN, BOOK, highlight(0, 0.0)).await;
+    let id = a["annotation"]["id"].as_i64().unwrap().to_string();
+    t.server.hide(ANN, BOOK);
+    let host = t.host(ANN);
+    let place = bytes(&json!({ "position": 1, "total": 2, "done": false }));
+    let long = "x".repeat(129);
+    for item in [BOOK, "99", "", "a/b", "é", &long] {
+        let answers = [
+            ("list", got(200, notes::list(&t.app, &host, ANN, item).await).0),
+            ("add", t.add(ANN, item, highlight(0, 0.0)).await.0),
+            ("update", t.update(ANN, item, &id, json!({ "note": "x" })).await.0),
+            ("remove", t.delete(ANN, item, &id).await),
+            ("place", got(200, notes::get_place(&t.app, &host, ANN, item).await).0),
+            ("put place", got(200, notes::put_place(&t.app, &host, ANN, item, &place).await).0),
+            ("markdown", notes::save_markdown(&t.app, &host, &host, ANN, item).await.map_or_else(|f| f.status, |_| 200)),
+            ("file", notes::save_file(&t.app, &host, &host, ANN, item).await.map_or_else(|f| f.status, |_| 200)),
+        ];
+        for (what, status) in answers {
+            assert_eq!(status, 404, "{what} of {item:?}");
+        }
     }
-    assert!(t.list(ANN, "99").is_empty(), "nothing kept, nothing to list");
-    assert_eq!(t.db().count("SELECT COUNT(*) FROM annotations"), 0);
+    for bad in ["abc", "0", "-3", "1.5", ""] {
+        assert_eq!(t.delete(BOB, BOOK, bad).await, 404, "{bad:?}");
+    }
+    assert_eq!(t.db().count("SELECT COUNT(*) FROM annotations"), 1, "ann's note is kept for when she may open it again");
+    assert_eq!(t.db().count("SELECT COUNT(*) FROM places"), 0);
 }
 
-/// Bodies and fields over what a route takes are refused before anything is kept.
+/// What doesn't fit is refused before anything is kept, and words that are too long are cut.
 #[tokio::test]
 async fn sizes_and_limits() {
     let t = TestApp::new();
-    let body = |v: &Value| serde_json::to_vec(v).unwrap();
-    let db = t.db();
     let host = t.host(ANN);
-    // The body as a whole.
-    let fat = vec![b' '; MAX_ANN_BODY + 1];
-    assert_eq!(unpack(routes::do_add(&db, &host, ANN, BOOK, &fat).await).0, 413);
-    assert_eq!(unpack(routes::do_update(&db, ANN, BOOK, "1", &fat)).0, 413);
-    // Ink: 256 KB is the most, written out.
-    let ink = |n: usize| json!({ "kind": "ink", "chapter": 0, "pos": 0.1, "data": "x".repeat(n) });
-    assert_eq!(t.add(ANN, BOOK, ink(MAX_DATA)).await.0, 201);
-    assert_eq!(t.add(ANN, BOOK, ink(MAX_DATA + 1)).await.0, 413);
-    // Each text has its own.
-    for (field, most) in [("quote", 8000), ("prefix", 1000), ("suffix", 1000), ("note", 16000), ("color", 64)] {
-        let ok = json!({ "kind": "highlight", field: "é".repeat(most / 2) });
-        let over = json!({ "kind": "highlight", field: "é".repeat(most / 2 + 1) });
-        assert_eq!(t.add(ANN, BOOK, ok).await.0, 201, "{field}");
-        assert_eq!(t.add(ANN, BOOK, over).await.0, 413, "{field}");
-    }
-    // Shapes.
+    let fat = vec![b' '; MOST_BODY + 1];
+    assert_eq!(got(201, notes::add(&t.app, &host, ANN, BOOK, &fat).await).0, 413);
+    assert_eq!(got(200, notes::update(&t.app, &host, ANN, BOOK, "1", &fat).await).0, 413);
+    let ink = |n: usize| json!({ "kind": "ink", "data": format!("\"{}\"", "x".repeat(n - 2)) });
+    assert_eq!(t.add(ANN, BOOK, ink(MOST_DATA)).await.0, 201);
+    assert_eq!(t.add(ANN, BOOK, ink(MOST_DATA + 1)).await.0, 413);
+    let (_, a) = t.add(ANN, BOOK, json!({ "kind": "highlight", "quote": "é".repeat(5000) })).await;
+    assert_eq!(a["annotation"]["quote"].as_str().unwrap().chars().count(), 4000);
     for (v, why) in [
         (json!({}), "no kind"),
         (json!({ "kind": "flag" }), "a kind that isn't one"),
@@ -359,36 +503,120 @@ async fn sizes_and_limits() {
         (json!({ "kind": "bookmark", "pos": -0.5 }), "before the start"),
         (json!({ "kind": "bookmark", "pos": "top" }), "a place in words"),
         (json!({ "kind": "bookmark", "quote": 5 }), "a quote that isn't text"),
+        (json!({ "kind": "highlight", "color": "red;" }), "a colour that isn't one"),
+        (json!({ "kind": "ink", "data": "{" }), "a stroke that isn't one"),
     ] {
         assert_eq!(t.add(ANN, BOOK, v).await.0, 400, "{why}");
     }
-    assert_eq!(unpack(routes::do_add(&db, &host, ANN, BOOK, b"not json").await).0, 400);
-    assert_eq!(unpack(routes::do_add(&db, &host, ANN, BOOK, &body(&json!([1]))).await).0, 400);
-    // An update that doesn't fit changes nothing.
-    let (_, a) = t.add(ANN, BOOK, highlight(1, 0.2)).await;
+    assert_eq!(got(201, notes::add(&t.app, &host, ANN, BOOK, b"not json").await).0, 400);
     let id = a["annotation"]["id"].as_i64().unwrap().to_string();
-    assert_eq!(t.update(ANN, BOOK, &id, json!({ "note": "n".repeat(16001) })).0, 413);
-    assert_eq!(t.update(ANN, BOOK, &id, json!({ "chapter": -2 })).0, 400);
-    let kept = t.list(ANN, BOOK).into_iter().find(|x| x["id"] == a["annotation"]["id"]).unwrap();
-    assert!(kept["note"] == "" && kept["chapter"] == 1, "{kept}");
+    assert_eq!(t.update(ANN, BOOK, &id, json!({ "color": "loud" })).await.0, 400);
+    assert_eq!(t.list(ANN, BOOK).await.iter().find(|x| x["id"] == a["annotation"]["id"]).unwrap()["color"], "");
 }
 
-/// The numbers: 20,000 a book, and the most a person may keep in all.
+/// A book takes as many notes as the format says, and a file never puts in more.
 #[test]
-fn caps_are_the_documented_numbers_and_hold() {
-    assert_eq!((MAX_PER_BOOK, MAX_DATA, MAX_SETTINGS), (20_000, 262_144, 16_384));
-    const { assert!(MAX_PER_PERSON > MAX_PER_BOOK) };
+fn a_book_holds_so_many_notes() {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(dir.path()).unwrap();
-    let a = crate::model::Input { kind: Some("bookmark".into()), ..Default::default() }.into_new().unwrap();
-    for _ in 0..3 {
-        assert!(db.add("1", 7, &a, 3, 5).unwrap().is_some());
+    let mark = |n: usize| Note { kind: "bookmark".into(), chapter: n as i64, pos: n as f64, ..Note::default() };
+    assert_eq!(db.add_new(ANN, BOOK, (0..MOST_NOTES + 5).map(mark).collect()).unwrap(), MOST_NOTES);
+    assert!(matches!(db.add(ANN, BOOK, &mark(1)), Err(witty_pdf::store::Error::Full)));
+    assert!(db.add(ANN, OTHER, &mark(1)).is_ok(), "another book has room");
+    assert!(db.add(BOB, BOOK, &mark(1)).is_ok(), "someone else's count is theirs");
+    let (some, more) = db.some_notes(ANN, BOOK, 10, 5, usize::MAX, true).unwrap();
+    assert!(more && some.iter().map(|n| n.chapter).eq(10..15));
+}
+
+/// A person's place is theirs, and a file's is taken only when it is newer.
+#[tokio::test]
+async fn places_are_kept() {
+    let t = TestApp::new();
+    let host = t.host(ANN);
+    let put = async |v: Value| notes::put_place(&t.app, &host, ANN, BOOK, &bytes(&v)).await.map(drop);
+    put(json!({ "position": 3.5, "total": 10, "done": false, "at": 5 })).await.unwrap();
+    let kept = t.db().place(ANN, BOOK).unwrap().unwrap();
+    assert!(kept.position == 3.5 && kept.at > 1_600_000_000, "the module says when: {kept:?}");
+    for bad in [json!([]), json!({ "position": 11, "total": 10 }), json!({ "position": -1, "total": 10 }), json!({ "position": "x" })] {
+        assert_eq!(put(bad.clone()).await.unwrap_err().status, 400, "{bad}");
     }
-    assert!(db.add("1", 7, &a, 3, 5).unwrap().is_none(), "a fourth on the book");
-    assert!(db.add("1", 8, &a, 3, 5).unwrap().is_some(), "another book has room");
-    assert!(db.add("1", 9, &a, 3, 5).unwrap().is_some());
-    assert!(db.add("1", 9, &a, 3, 5).unwrap().is_none(), "the sixth in all");
-    assert!(db.add("2", 7, &a, 3, 5).unwrap().is_some(), "someone else's count is theirs");
+    assert_eq!(t.db().place(BOB, BOOK).unwrap(), None);
+    let old = witty_pdf::ink::Place { position: 1.0, total: 10.0, done: false, at: 7 };
+    t.db().bring_place(ANN, BOOK, &old).unwrap();
+    assert_eq!(t.db().place(ANN, BOOK).unwrap().unwrap().position, 3.5);
+    t.db().bring_place(ANN, OTHER, &old).unwrap();
+    assert_eq!(t.db().place(ANN, OTHER).unwrap().unwrap().at, 7);
+}
+
+/// Notes go out as a file and come back on the same book, once, whoever brings them.
+#[tokio::test]
+async fn notes_go_out_and_come_back() {
+    let t = TestApp::new();
+    t.add(ANN, BOOK, highlight(1, 0.5)).await;
+    t.add(ANN, BOOK, json!({ "kind": "ink", "chapter": 2, "pos": 2, "data": "[1]" })).await;
+    let (ann, bob) = (t.host(ANN), t.host(BOB));
+    let (name, text) = notes::save_file(&t.app, &ann, &ann, ANN, BOOK).await.unwrap();
+    assert_eq!(name, format!("Book {BOOK} - notes.json"));
+    let (file, left) = File::read(text.as_bytes()).unwrap();
+    assert_eq!((left, file.books[0].notes.len(), file.books[0].item.as_str()), (0, 2, ""));
+    assert_eq!(file.books[0].fingerprint, Some(Fingerprint::of(&t.server.files[BOOK][..]).unwrap()));
+    let bring = |item: &'static str, text: String| {
+        let (t, bob) = (&t, &bob);
+        async move { got(200, notes::add_file(&t.app, bob, bob, BOB, item, text.as_bytes()).await) }
+    };
+    assert_eq!(bring(BOOK, text.clone()).await, (200, json!({ "added": 2 })));
+    assert_eq!(bring(BOOK, text.clone()).await, (200, json!({ "added": 0 })), "nothing twice");
+    assert_eq!(bring(OTHER, text.clone()).await.0, 400, "another book's notes don't go here");
+    assert_eq!(bring(BOOK, "{}".into()).await.0, 400);
+    t.server.hide(BOB, BOOK);
+    assert_eq!(bring(BOOK, text).await.0, 404);
+    let (_, md) = notes::save_markdown(&t.app, &ann, &ann, ANN, BOOK).await.unwrap();
+    assert!(md.contains("> some words") && md.contains("## Page 2"), "{md}");
+}
+
+/// The shared feature gives a person their own notes on books they may open, and adds and removes nothing else.
+#[tokio::test]
+async fn the_shared_feature_keeps_to_the_person() {
+    let t = TestApp::new();
+    let (_, a) = t.add(ANN, BOOK, highlight(1, 0.5)).await;
+    t.add(ANN, OTHER, highlight(1, 0.5)).await;
+    let id = a["annotation"]["id"].as_i64().unwrap();
+    let (ann, bob) = (t.host(ANN), t.host(BOB));
+    // A profile with limits is asked about afresh, so what is hidden is hidden at once.
+    let who = |id: &str| Viewer { id: id.into(), limited: true };
+    let all = notes::shared_list(&t.app, &ann, &ann, &who(ANN), &List::default()).await.unwrap();
+    assert_eq!((all.books.len(), all.next), (2, None));
+    assert_eq!(all.books[0].notes[0].data, "", "strokes and boxes only when a file is made");
+    let one = List { item: BOOK.into(), full: true, ..List::default() };
+    let one = notes::shared_list(&t.app, &ann, &ann, &who(ANN), &one).await.unwrap();
+    assert!(one.books.len() == 1 && one.books[0].fingerprint.is_some() && !one.books[0].notes[0].data.is_empty());
+    assert!(notes::shared_list(&t.app, &bob, &bob, &who(BOB), &List::default()).await.unwrap().books.is_empty());
+    let remove = Remove { item: BOOK.into(), id };
+    assert_eq!(notes::shared_remove(&t.app, &bob, &who(BOB), &remove).await.unwrap_err().status, 404);
+
+    let add = || Add { book: witty_pdf::ink::Book { item: String::new(), ..one.books[0].clone() } };
+    let kept = notes::shared_add(&t.app, &bob, &bob, &who(BOB), add()).await.unwrap();
+    assert_eq!((kept.found, kept.added), (true, 1));
+    t.server.hide(BOB, BOOK);
+    t.app.shelves.clear();
+    assert!(!notes::shared_add(&t.app, &bob, &bob, &who(BOB), add()).await.unwrap().found, "a book bob may not see isn't his");
+    t.server.hide(ANN, BOOK);
+    t.app.shelves.clear();
+    let left = notes::shared_list(&t.app, &ann, &ann, &who(ANN), &List::default()).await.unwrap();
+    assert!(left.books.iter().all(|b| b.item != BOOK));
+    assert_eq!(notes::shared_remove(&t.app, &ann, &who(ANN), &remove).await.unwrap_err().status, 404);
+}
+
+/// A file that isn't a PDF inside gets no cover and no fields, and one with a poster is left alone.
+#[tokio::test]
+async fn a_file_that_cannot_be_drawn_has_no_cover() {
+    let t = TestApp::new();
+    let host = t.host(ANN);
+    assert_eq!(scan::cover(&t.app.work, &host, BOOK).await.unwrap(), Cover::None);
+    assert!(t.server.posters.lock().unwrap().is_empty());
+    assert_eq!(scan::on_item(&t.app.work, &host, &json!({ "item": BOOK, "kind": "movie" })).await.unwrap(), Cover::NotMine);
+    let r = serde_json::from_value(json!({ "item": BOOK, "library": "1", "path": "10.pdf" })).unwrap();
+    assert!(scan::describe(&t.app.work, &host, &r).await.unwrap().title.is_none());
 }
 
 #[test]
@@ -404,9 +632,9 @@ async fn notes_survive_a_restart() {
     let t = TestApp::new();
     t.add(ANN, BOOK, highlight(3, 0.3)).await;
     t.put(ANN, json!({ "values": { "books": { "k": { "zoom": 1.5 } } } })).await;
-    t.state.flush().unwrap();
-    t.state.restore();
-    assert_eq!(t.list(ANN, BOOK).len(), 1);
+    t.app.state.flush().unwrap();
+    t.app.state.restore();
+    assert_eq!(t.list(ANN, BOOK).await.len(), 1);
     assert_eq!(t.get(ANN).await["books"]["k"]["zoom"], 1.5);
     assert_eq!(t.db().count("SELECT COUNT(*) FROM schema"), 1, "the schema isn't run twice");
 }
@@ -465,7 +693,7 @@ async fn study_tools_are_wittyinks() {
     let v = t.get(ANN).await;
     assert_eq!((&v["pressure"], &v["penOnly"], &v["meaningYellow"]), (&json!(true), &json!(false), &json!("")), "its defaults");
     let (_, answer) = unpack(routes::do_get_settings(&t.db(), &t.host(ANN), ANN).await);
-    assert_eq!(answer["define"], true, "this module has a dictionary");
+    assert_eq!((&answer["define"], &answer["files"]), (&json!(true), &json!(true)), "there is a dictionary, and files of notes");
 
     let (s, v) = t.put(ANN, json!({ "values": { "penOnly": true, "meaningGreen": "  Key idea ", "zoom": "page", "books": {} } })).await;
     assert_eq!(s, 200, "{v}");
@@ -486,8 +714,7 @@ async fn study_tools_are_wittyinks() {
 /// Without WittyInk the reader keeps working: its study-tool choices are its defaults and are dropped.
 #[tokio::test]
 async fn without_wittyink_the_reader_still_works() {
-    let mut t = TestApp::new();
-    t.server = Arc::new(Server { books: [10].into_iter().collect(), mine: Mutex::default(), ink_on: false, ink: Mutex::default() });
+    let t = TestApp::over(Server::with(&[BOOK], false));
     let v = t.get(ANN).await;
     assert!(v.get("pressure").is_none(), "nothing of WittyInk's: the kit has its own defaults");
     let (s, v) = t.put(ANN, json!({ "values": { "penOnly": true, "pageColour": "dark" } })).await;
@@ -531,8 +758,9 @@ async fn settings_refuse_what_does_not_fit() {
 async fn definitions() {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(dir.path()).unwrap();
+    let host = FakeHost { server: Server::with(&[], false), user: ANN };
     let dict = FakeDict::default();
-    let (s, v) = unpack(routes::do_define(&db, &dict, Some("Book!")).await);
+    let (s, v) = unpack(routes::do_define(&db, &host, &dict, Some("Book!")).await);
     assert_eq!(s, 200, "{v}");
     let d = &v["definitions"][0];
     assert_eq!((&d["word"], &d["phonetic"]), (&json!("book"), &json!("/bʊk/")));
@@ -540,24 +768,38 @@ async fn definitions() {
     assert_eq!(d["meanings"][0]["definitions"][0], json!({ "definition": "A set of pages.", "example": "A good book." }));
     assert!(d.get("origin").is_none() && d["meanings"][0].get("synonyms").is_none(), "only what the reader draws");
     // Asked again, in any case, it is kept: the dictionary hears the word once.
-    assert_eq!(unpack(routes::do_define(&db, &dict, Some("BOOK")).await).1, v);
+    assert_eq!(unpack(routes::do_define(&db, &host, &dict, Some("BOOK")).await).1, v);
     // A word it doesn't know has no definitions, and isn't asked again either.
-    assert_eq!(unpack(routes::do_define(&db, &dict, Some("zzyzx")).await).1, json!({ "definitions": [] }));
-    unpack(routes::do_define(&db, &dict, Some("zzyzx")).await);
+    assert_eq!(unpack(routes::do_define(&db, &host, &dict, Some("zzyzx")).await).1, json!({ "definitions": [] }));
+    unpack(routes::do_define(&db, &host, &dict, Some("zzyzx")).await);
     // The curly apostrophe is the straight one.
-    assert_eq!(unpack(routes::do_define(&db, &dict, Some("it\u{2019}s")).await).0, 200);
+    assert_eq!(unpack(routes::do_define(&db, &host, &dict, Some("it\u{2019}s")).await).0, 200);
     assert_eq!(*dict.asked.lock().unwrap(), ["book", "zzyzx", "it's"]);
+}
+
+/// With the administrator's switch off, or when it can't be read, no word leaves the server.
+#[tokio::test]
+async fn an_administrator_can_switch_the_dictionary_off() {
+    let t = TestApp::new();
+    t.server.settings.lock().unwrap().insert("dictionary".into(), json!(false));
+    let dict = FakeDict::default();
+    let (s, v) = unpack(routes::do_define(&t.db(), &t.host(ANN), &dict, Some("book")).await);
+    assert_eq!((s, &v["code"]), (404, &json!("WM4017")));
+    assert!(dict.asked.lock().unwrap().is_empty());
+    let (_, answer) = unpack(routes::do_get_settings(&t.db(), &t.host(ANN), ANN).await);
+    assert_eq!(answer["define"], false, "the reader leaves the button out");
 }
 
 #[tokio::test]
 async fn definitions_ask_for_a_word() {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(dir.path()).unwrap();
+    let host = FakeHost { server: Server::with(&[], false), user: ANN };
     let dict = FakeDict::default();
     for word in [None, Some(""), Some("123"), Some("  "), Some("!?"), Some(&"a".repeat(41)[..])] {
-        assert_eq!(unpack(routes::do_define(&db, &dict, word).await).0, 400, "{word:?}");
+        assert_eq!(unpack(routes::do_define(&db, &host, &dict, word).await).0, 400, "{word:?}");
     }
-    assert_eq!(unpack(routes::do_define(&db, &dict, Some(&"a".repeat(40)[..])).await).0, 200, "40 letters is the most");
+    assert_eq!(unpack(routes::do_define(&db, &host, &dict, Some(&"a".repeat(40)[..])).await).0, 200, "40 letters is the most");
     assert_eq!(define::clean("Ré-sumé's 2").unwrap(), "ré-sumé's", "letters, apostrophes and hyphens stay");
     assert_eq!(dict.asked.lock().unwrap().len(), 1, "a refused word is never sent anywhere");
 }
@@ -566,10 +808,11 @@ async fn definitions_ask_for_a_word() {
 async fn a_dictionary_that_is_down_is_a_502_and_is_not_kept() {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(dir.path()).unwrap();
+    let host = FakeHost { server: Server::with(&[], false), user: ANN };
     let down = FakeDict { down: true, ..Default::default() };
-    assert_eq!(unpack(routes::do_define(&db, &down, Some("book")).await).0, 502);
+    assert_eq!(unpack(routes::do_define(&db, &host, &down, Some("book")).await).0, 502);
     let up = FakeDict::default();
-    assert_eq!(unpack(routes::do_define(&db, &up, Some("book")).await).0, 200, "asked again when it is back");
+    assert_eq!(unpack(routes::do_define(&db, &host, &up, Some("book")).await).0, 200, "asked again when it is back");
     assert_eq!(up.asked.lock().unwrap().len(), 1);
 }
 
@@ -600,13 +843,13 @@ fn the_dictionary_remembers_a_month_and_a_couple_of_thousand_words() {
     assert!(db.definition("old", define::KEEP_SECONDS).unwrap().is_some());
     *clock.lock().unwrap() += define::KEEP_SECONDS + 1;
     assert!(db.definition("old", define::KEEP_SECONDS).unwrap().is_none(), "a month on, it is asked again");
-    for i in 0..(crate::store::MAX_CACHED_WORDS + 50) {
+    for i in 0..(witty_pdf::store::MAX_CACHED_WORDS + 50) {
         *clock.lock().unwrap() += 1;
         db.keep_definition(&format!("w{i}"), "[]").unwrap();
     }
-    assert_eq!(db.count("SELECT COUNT(*) FROM definitions"), crate::store::MAX_CACHED_WORDS);
+    assert_eq!(db.count("SELECT COUNT(*) FROM definitions"), witty_pdf::store::MAX_CACHED_WORDS);
     assert!(db.definition("w0", i64::MAX / 4).unwrap().is_none(), "the oldest went");
-    assert!(db.definition(&format!("w{}", crate::store::MAX_CACHED_WORDS + 49), 100).unwrap().is_some());
+    assert!(db.definition(&format!("w{}", witty_pdf::store::MAX_CACHED_WORDS + 49), 100).unwrap().is_some());
 }
 
 /// An account that is deleted takes its notes and choices; nobody else's.
@@ -618,16 +861,20 @@ async fn user_deleted_forgets_a_person() {
     t.add(BOB, BOOK, highlight(1, 0.1)).await;
     t.put(ANN, json!({ "values": { "labels": { "red": "x" } } })).await;
     t.put(BOB, json!({ "values": { "labels": { "red": "y" } } })).await;
-    t.state.heard(witty::events::USER_DELETED, &json!({ "user": ANN })).unwrap();
-    assert!(t.list(ANN, BOOK).is_empty() && t.list(ANN, OTHER).is_empty());
+    for user in [ANN, BOB] {
+        t.db().put_place(user, BOOK, &witty_pdf::ink::Place { position: 1.0, total: 2.0, ..Default::default() }).unwrap();
+    }
+    t.app.state.heard(witty::events::USER_DELETED, &json!({ "user": ANN })).unwrap();
+    assert!(t.db().places(ANN).unwrap().is_empty() && t.db().places(BOB).unwrap().len() == 1);
+    assert!(t.list(ANN, BOOK).await.is_empty() && t.list(ANN, OTHER).await.is_empty());
     assert!(t.db().settings(ANN).unwrap().is_empty());
-    assert_eq!(t.list(BOB, BOOK).len(), 1, "bob's stay");
+    assert_eq!(t.list(BOB, BOOK).await.len(), 1, "bob's stay");
     assert_eq!(t.db().settings(BOB).unwrap().len(), 1);
     // Other events, and an event with no person, change nothing.
-    t.state.heard("library.removed", &json!({ "library": "1" })).unwrap();
-    t.state.heard(witty::events::USER_DELETED, &json!({})).unwrap();
-    t.state.heard(witty::events::USER_DELETED, &json!({ "user": "" })).unwrap();
-    assert_eq!(t.list(BOB, BOOK).len(), 1);
+    t.app.state.heard("library.removed", &json!({ "library": "1" })).unwrap();
+    t.app.state.heard(witty::events::USER_DELETED, &json!({})).unwrap();
+    t.app.state.heard(witty::events::USER_DELETED, &json!({ "user": "" })).unwrap();
+    assert_eq!(t.list(BOB, BOOK).await.len(), 1);
 }
 
 #[test]

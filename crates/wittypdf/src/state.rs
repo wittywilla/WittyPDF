@@ -5,10 +5,10 @@
 //! for a backup, closed for an uninstall, and what the server's events do to it.
 
 use crate::model::Fail;
-use crate::store::Db;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use witty_pdf::store::Db;
 
 enum Slot {
     /// Not opened yet, or let go of.
@@ -35,6 +35,14 @@ impl State {
         self.slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// The database when it is open already, for work that isn't worth opening it.
+    pub fn open_db(&self) -> Option<Arc<Db>> {
+        match &*self.slot() {
+            Slot::Open(db) => Some(db.clone()),
+            _ => None,
+        }
+    }
+
     /// The database, opened the first time something needs it.
     pub fn db(&self) -> Result<Arc<Db>, Fail> {
         let mut slot = self.slot();
@@ -45,7 +53,7 @@ impl State {
         }
         let opened = match &self.dir {
             Some(d) => Db::open(d),
-            None => Err(crate::store::Error::NoFolder),
+            None => Err(witty_pdf::store::Error::NoFolder),
         };
         match opened {
             Ok(db) => {
@@ -63,11 +71,7 @@ impl State {
     /// A backup is about to copy the folder: what the log holds goes into the file. Nothing open is
     /// nothing to flush.
     pub fn flush(&self) -> Result<(), Fail> {
-        let open = match &*self.slot() {
-            Slot::Open(db) => Some(db.clone()),
-            _ => None,
-        };
-        open.map_or(Ok(()), |db| db.flush().map_err(Fail::from))
+        self.open_db().map_or(Ok(()), |db| db.flush().map_err(Fail::from))
     }
 
     /// Finishes writing and takes no more.

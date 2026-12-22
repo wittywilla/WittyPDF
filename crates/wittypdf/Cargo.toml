@@ -1,6 +1,6 @@
 [package]
 name = "wittypdf"
-description = "WittyPDF, a module for WittyMediaServer: the notes, highlights, handwriting and reading choices of the PDF reader."
+description = "WittyPDF, a module for WittyMediaServer: the shelf of PDFs, their covers and what they say about themselves, and each person's notes, places and reading choices."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,14 +10,15 @@ publish.workspace = true
 
 [dependencies]
 bytes = "1"
-rusqlite = { version = "0.37", features = ["bundled"] }
+http-body-util = "0.1"
+witty-pdf = { path = "../witty-pdf", features = ["store"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "sync"] }
 tracing = "0.1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
-witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "ccb9a104a8ead7f6a0a63926f856bed9a1c57824" }
-witty = { git = "https://github.com/wittywilla/WittyModule", rev = "86125d3c35e99d0511fd0cd207973772d66d908d" }
+witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "2277d81348c891a4e83db88604fc78ada1eb03a6" }
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12" }
 
 [dev-dependencies]
 tempfile = "3"

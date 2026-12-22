@@ -12,7 +12,8 @@
       ],
       "default": "width",
       "x-witty-scope": "person",
-      "x-witty-group": "View"
+      "x-witty-group": "View",
+      "x-witty-page": "pdf"
     },
     "twoPages": {
       "type": "boolean",
@@ -20,7 +21,8 @@
       "description": "Show two pages side by side. Your choices in a PDF change this too.",
       "default": false,
       "x-witty-scope": "person",
-      "x-witty-group": "View"
+      "x-witty-group": "View",
+      "x-witty-page": "pdf"
     },
     "pageColour": {
       "type": "string",
@@ -33,7 +35,16 @@
       ],
       "default": "normal",
       "x-witty-scope": "person",
-      "x-witty-group": "View"
+      "x-witty-group": "View",
+      "x-witty-page": "pdf"
+    },
+    "dictionary": {
+      "type": "boolean",
+      "title": "Look up words in an online dictionary",
+      "description": "On: a person who selects a word can look it up. The module sends that one word, and nothing else, to a free dictionary service (api.dictionaryapi.dev); nobody's device talks to it. Off: the reader has no Define button.",
+      "default": true,
+      "x-witty-group": "Definitions",
+      "x-witty-page": "pdf"
     }
   },
   "additionalProperties": false

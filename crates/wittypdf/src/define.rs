@@ -5,9 +5,9 @@
 //! internet (the one host in `witty.json`'s `network`), asked once for each word and kept.
 
 use crate::model::Fail;
-use crate::store::Db;
 use serde_json::{Value, json};
 use std::future::Future;
+use witty_pdf::store::Db;
 
 /// The dictionary's address; the word is added to it.
 pub const ENTRIES: &str = "https://api.dictionaryapi.dev/api/v2/entries/en/";
@@ -130,6 +130,12 @@ pub fn trim(entries: &Value) -> Vec<Value> {
             out
         })
         .collect()
+}
+
+/// Whether the administrator has the dictionary on (it is, until they say otherwise). A setting that can't be read is off:
+/// a word is never sent anywhere on a guess.
+pub async fn dictionary_on<H: crate::host::Hosting>(host: &H) -> bool {
+    host.settings().await.is_ok_and(|s| s.get("dictionary").and_then(Value::as_bool).unwrap_or(true))
 }
 
 /// The definitions of a word: what was kept of it, or what the dictionary says now, kept. A word
