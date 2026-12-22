@@ -65,6 +65,13 @@ WittyPDF is part of the WittyMediaServer project: [server repository](https://gi
 
 
 
+<!-- witty -->
+## Releases
+
+A `v<version>` tag that matches `witty.json` builds the packages, signs them and publishes a release
+(`.github/workflows/release.yml`). The *withdraw* workflow on the *Actions* tab takes a version back.
+<!-- /witty -->
+
 ## Legal
 
 WittyPDF is an independent open-source project. It isn't associated with, sponsored by or endorsed

@@ -55,7 +55,7 @@ impl From<Error> for crate::model::Fail {
 /// The schema, in order; each runs once.
 const MIGRATIONS: &[&str] = &["CREATE TABLE annotations (
 	   id INTEGER PRIMARY KEY AUTOINCREMENT,
-	   user_id INTEGER NOT NULL,
+	   user_id TEXT NOT NULL,
 	   item_id INTEGER NOT NULL,
 	   kind TEXT NOT NULL,
 	   chapter INTEGER NOT NULL,
@@ -69,7 +69,7 @@ const MIGRATIONS: &[&str] = &["CREATE TABLE annotations (
 	   created INTEGER NOT NULL);
 	 CREATE INDEX annotations_book ON annotations(user_id, item_id, pos, id);
 	 CREATE TABLE reader_settings (
-	   user_id INTEGER PRIMARY KEY,
+	   user_id TEXT PRIMARY KEY,
 	   json TEXT NOT NULL);
 	 CREATE TABLE definitions (
 	   word TEXT PRIMARY KEY,
@@ -153,7 +153,7 @@ impl Db {
     }
 
     /// A person's annotations on a book, by place.
-    pub fn list(&self, user: i64, item: i64) -> Result<Vec<Ann>, Error> {
+    pub fn list(&self, user: &str, item: i64) -> Result<Vec<Ann>, Error> {
         let c = self.c();
         let mut q = c.prepare(&format!("SELECT {COLS} FROM annotations WHERE user_id = ? AND item_id = ? ORDER BY pos, id LIMIT ?"))?;
         let rows = q.query_map(params![user, item, crate::model::MAX_PER_BOOK as i64], ann)?;
@@ -162,7 +162,7 @@ impl Db {
 
     /// Adds an annotation, unless the person already has `per_book` on the book or `per_person`
     /// in all: then `None`, and nothing changes.
-    pub fn add(&self, user: i64, item: i64, a: &Ann, per_book: usize, per_person: usize) -> Result<Option<Ann>, Error> {
+    pub fn add(&self, user: &str, item: i64, a: &Ann, per_book: usize, per_person: usize) -> Result<Option<Ann>, Error> {
         let mut c = self.c();
         let tx = c.transaction()?;
         let book: i64 =
@@ -184,7 +184,7 @@ impl Db {
 
     /// One of a person's annotations on a book: `None` when there is none of that number, or it is
     /// someone else's or another book's.
-    pub fn get(&self, user: i64, item: i64, id: i64) -> Result<Option<Ann>, Error> {
+    pub fn get(&self, user: &str, item: i64, id: i64) -> Result<Option<Ann>, Error> {
         Ok(self
             .c()
             .query_row(
@@ -196,7 +196,7 @@ impl Db {
     }
 
     /// Writes an annotation's changeable parts. False when it isn't the person's on that book.
-    pub fn update(&self, user: i64, item: i64, a: &Ann) -> Result<bool, Error> {
+    pub fn update(&self, user: &str, item: i64, a: &Ann) -> Result<bool, Error> {
         let n = self.c().execute(
             "UPDATE annotations SET chapter = ?, pos = ?, quote = ?, prefix = ?, suffix = ?, color = ?, note = ?, data = ?
 			 WHERE id = ? AND user_id = ? AND item_id = ?",
@@ -206,20 +206,20 @@ impl Db {
     }
 
     /// Removes an annotation. False when it isn't the person's on that book.
-    pub fn delete(&self, user: i64, item: i64, id: i64) -> Result<bool, Error> {
+    pub fn delete(&self, user: &str, item: i64, id: i64) -> Result<bool, Error> {
         let n = self.c().execute("DELETE FROM annotations WHERE id = ? AND user_id = ? AND item_id = ?", params![id, user, item])?;
         Ok(n > 0)
     }
 
     /// What the module keeps of a person's reading choices.
-    pub fn settings(&self, user: i64) -> Result<Map<String, Value>, Error> {
+    pub fn settings(&self, user: &str) -> Result<Map<String, Value>, Error> {
         let json: Option<String> =
             self.c().query_row("SELECT json FROM reader_settings WHERE user_id = ?", [user], |r| r.get(0)).optional()?;
         Ok(json.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
     }
 
     /// Keeps a person's reading choices; none at all keeps nothing.
-    pub fn put_settings(&self, user: i64, values: &Map<String, Value>) -> Result<(), Error> {
+    pub fn put_settings(&self, user: &str, values: &Map<String, Value>) -> Result<(), Error> {
         let c = self.c();
         if values.is_empty() {
             c.execute("DELETE FROM reader_settings WHERE user_id = ?", [user])?;
@@ -254,7 +254,7 @@ impl Db {
     }
 
     /// Forgets everything of a person: their notes and their choices.
-    pub fn forget_user(&self, user: i64) -> Result<(), Error> {
+    pub fn forget_user(&self, user: &str) -> Result<(), Error> {
         let c = self.c();
         c.execute("DELETE FROM annotations WHERE user_id = ?", [user])?;
         c.execute("DELETE FROM reader_settings WHERE user_id = ?", [user])?;

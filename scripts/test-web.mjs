@@ -82,7 +82,7 @@ test('every route the kit calls is one api.json documents, and every route has i
   assert.deepEqual(paths, ['/reader/define', '/reader/settings', '/reader/settings', '/reader/{item}/annotations', '/reader/{item}/annotations', '/reader/{item}/annotations/{id}', '/reader/{item}/annotations/{id}'])
   // The view is built on the kit's adapter and the SDK's reader host, copies of the SDK's own files.
   const read = text('web/app/read.tsx')
-  assert.ok(read.includes('adaptHost(witty, await readerHost(witty))'))
+  assert.ok(read.includes('await readerHost(witty)') && read.includes('adaptHost(witty, base)'))
   assert.ok(manifest.permissions.some((p) => p.capability === 'features.use' && p.features.includes('reader.ink')), 'it uses WittyInk\'s reader.ink')
   assert.deepEqual(manifest.uses, [{ name: 'reader.ink', range: '>=1.0.0 <2.0.0', optional: true }])
   assert.ok(documented.get('getReaderSettings').op.responses['200'].content['application/json'].schema.$ref.endsWith('SettingsAnswer'))

@@ -42,9 +42,9 @@ pub struct App {
     pub state: State,
 }
 
-/// Who is asking: the server's number for the person.
-pub fn who_of(person: Option<&witty::module::Person>) -> Result<i64, Fail> {
-    person.map(|p| p.id).filter(|&id| id > 0).ok_or_else(Fail::signed_out)
+/// Who is asking: the server's id for the person.
+pub fn who_of(person: Option<&witty::module::Person>) -> Result<&str, Fail> {
+    person.map(|p| p.id.as_str()).filter(|id| !id.is_empty()).ok_or_else(Fail::signed_out)
 }
 
 /// A number in an address, or nothing found.
@@ -63,13 +63,13 @@ fn reply(status: u16, v: &Value) -> Response {
 pub type Done = Result<(u16, Value), Fail>;
 
 /// GET /reader/{item}/annotations: `{annotations}`, by place.
-pub fn do_list(db: &Db, user: i64, item: &str) -> Done {
+pub fn do_list(db: &Db, user: &str, item: &str) -> Done {
     let item = number(item)?;
     Ok((200, json!({ "annotations": db.list(user, item)? })))
 }
 
 /// POST /reader/{item}/annotations: `{annotation}`.
-pub async fn do_add<H: Hosting>(db: &Db, host: &H, user: i64, item: &str, body: &[u8]) -> Done {
+pub async fn do_add<H: Hosting>(db: &Db, host: &H, user: &str, item: &str, body: &[u8]) -> Done {
     let item = number(item)?;
     let new = Input::parse(body)?.into_new()?;
     if !host.can_open(item).await? {
@@ -82,7 +82,7 @@ pub async fn do_add<H: Hosting>(db: &Db, host: &H, user: i64, item: &str, body: 
 }
 
 /// PUT /reader/{item}/annotations/{id}: `{annotation}`; what the body leaves out stays.
-pub fn do_update(db: &Db, user: i64, item: &str, id: &str, body: &[u8]) -> Done {
+pub fn do_update(db: &Db, user: &str, item: &str, id: &str, body: &[u8]) -> Done {
     let (item, id) = (number(item)?, number(id)?);
     let patch = Input::parse(body)?;
     let was = db.get(user, item, id)?.ok_or_else(Fail::not_found)?;
@@ -94,7 +94,7 @@ pub fn do_update(db: &Db, user: i64, item: &str, id: &str, body: &[u8]) -> Done 
 }
 
 /// DELETE /reader/{item}/annotations/{id}
-pub fn do_delete(db: &Db, user: i64, item: &str, id: &str) -> Done {
+pub fn do_delete(db: &Db, user: &str, item: &str, id: &str) -> Done {
     let (item, id) = (number(item)?, number(id)?);
     if db.delete(user, item, id)? { Ok((200, json!({}))) } else { Err(Fail::not_found()) }
 }
@@ -121,7 +121,7 @@ fn written(values: &Map<String, Value>) -> usize {
 
 /// The reading choices of a person: what the module keeps, with the server's own for the choices
 /// `settings.json` has laid over it, so the reader and the settings page can't disagree.
-async fn choices<H: Hosting>(db: &Db, host: &H, user: i64) -> Result<Map<String, Value>, Fail> {
+async fn choices<H: Hosting>(db: &Db, host: &H, user: &str) -> Result<Map<String, Value>, Fail> {
     let mut out = db.settings(user)?;
     for (k, v) in host.my_settings().await? {
         if PERSON_KEYS.contains(&k.as_str()) {
@@ -134,7 +134,7 @@ async fn choices<H: Hosting>(db: &Db, host: &H, user: i64) -> Result<Map<String,
 }
 
 /// GET /reader/settings: `{values, define}`; `define` says this module has a dictionary, so the reader offers Define.
-pub async fn do_get_settings<H: Hosting>(db: &Db, host: &H, user: i64) -> Done {
+pub async fn do_get_settings<H: Hosting>(db: &Db, host: &H, user: &str) -> Done {
     Ok((200, json!({ "values": choices(db, host, user).await?, "define": true })))
 }
 
@@ -145,7 +145,7 @@ struct PutSettings {
 
 /// PUT /reader/settings {values}: puts these in, and leaves the rest. A `null` forgets a choice.
 /// Answers `{values}` as the person has them now.
-pub async fn do_put_settings<H: Hosting>(db: &Db, host: &H, user: i64, body: &[u8]) -> Done {
+pub async fn do_put_settings<H: Hosting>(db: &Db, host: &H, user: &str, body: &[u8]) -> Done {
     if body.len() > MAX_SETTINGS {
         return Err(Fail::too_big("the settings are more than 16 KB"));
     }

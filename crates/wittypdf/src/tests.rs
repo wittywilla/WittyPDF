@@ -22,15 +22,15 @@ struct Server {
     /// The books anyone may open.
     books: HashSet<i64>,
     /// What each person has set for themselves.
-    mine: Mutex<HashMap<i64, Map<String, Value>>>,
+    mine: Mutex<HashMap<&'static str, Map<String, Value>>>,
     /// Whether WittyInk is installed, and what each person has chosen for the study tools there.
     ink_on: bool,
-    ink: Mutex<HashMap<i64, witty_ink::Values>>,
+    ink: Mutex<HashMap<&'static str, witty_ink::Values>>,
 }
 
 struct FakeHost {
     server: Arc<Server>,
-    user: i64,
+    user: &'static str,
 }
 
 impl Hosting for FakeHost {
@@ -43,7 +43,7 @@ impl Hosting for FakeHost {
             .into_iter()
             .map(|(k, v)| (k.to_owned(), v))
             .collect();
-        out.extend(self.server.mine.lock().unwrap().get(&self.user).cloned().unwrap_or_default());
+        out.extend(self.server.mine.lock().unwrap().get(self.user).cloned().unwrap_or_default());
         Ok(out)
     }
 
@@ -64,7 +64,7 @@ impl Hosting for FakeHost {
         if !self.server.ink_on {
             return None;
         }
-        let chosen = self.server.ink.lock().unwrap().get(&self.user).cloned().unwrap_or_default();
+        let chosen = self.server.ink.lock().unwrap().get(self.user).cloned().unwrap_or_default();
         Some(witty_ink::complete(&chosen).into_iter().collect())
     }
 
@@ -103,8 +103,8 @@ impl Dictionary for FakeDict {
     }
 }
 
-const ANN: i64 = 2;
-const BOB: i64 = 3;
+const ANN: &str = "2";
+const BOB: &str = "3";
 /// The books the stand-in server lets everyone open.
 const BOOK: &str = "10";
 const OTHER: &str = "11";
@@ -127,29 +127,29 @@ impl TestApp {
         self.state.db().unwrap()
     }
 
-    fn host(&self, user: i64) -> FakeHost {
+    fn host(&self, user: &'static str) -> FakeHost {
         FakeHost { server: self.server.clone(), user }
     }
 
-    async fn add(&self, user: i64, item: &str, body: Value) -> (u16, Value) {
+    async fn add(&self, user: &'static str, item: &str, body: Value) -> (u16, Value) {
         unpack(routes::do_add(&self.db(), &self.host(user), user, item, &serde_json::to_vec(&body).unwrap()).await)
     }
 
-    fn list(&self, user: i64, item: &str) -> Vec<Value> {
+    fn list(&self, user: &'static str, item: &str) -> Vec<Value> {
         let (status, v) = unpack(routes::do_list(&self.db(), user, item));
         assert_eq!(status, 200);
         v["annotations"].as_array().unwrap().clone()
     }
 
-    fn update(&self, user: i64, item: &str, id: &str, body: Value) -> (u16, Value) {
+    fn update(&self, user: &'static str, item: &str, id: &str, body: Value) -> (u16, Value) {
         unpack(routes::do_update(&self.db(), user, item, id, &serde_json::to_vec(&body).unwrap()))
     }
 
-    async fn put(&self, user: i64, body: Value) -> (u16, Value) {
+    async fn put(&self, user: &'static str, body: Value) -> (u16, Value) {
         unpack(routes::do_put_settings(&self.db(), &self.host(user), user, &serde_json::to_vec(&body).unwrap()).await)
     }
 
-    async fn get(&self, user: i64) -> Value {
+    async fn get(&self, user: &'static str) -> Value {
         let (status, v) = unpack(routes::do_get_settings(&self.db(), &self.host(user), user).await);
         assert_eq!(status, 200);
         v["values"].clone()
@@ -247,9 +247,9 @@ fn person_keys_are_the_settings_of_the_page() {
 #[test]
 fn who_is_asking() {
     assert_eq!(who_of(None).unwrap_err().status, 401);
-    let nobody = Person { id: 0, ..Person::default() };
+    let nobody = Person { id: String::new(), ..Person::default() };
     assert_eq!(who_of(Some(&nobody)).unwrap_err().status, 401);
-    let ann = Person { id: ANN, ..Person::default() };
+    let ann = Person { id: ANN.into(), ..Person::default() };
     assert_eq!(who_of(Some(&ann)).unwrap(), ANN);
 }
 
@@ -382,13 +382,13 @@ fn caps_are_the_documented_numbers_and_hold() {
     let db = Db::open(dir.path()).unwrap();
     let a = crate::model::Input { kind: Some("bookmark".into()), ..Default::default() }.into_new().unwrap();
     for _ in 0..3 {
-        assert!(db.add(1, 7, &a, 3, 5).unwrap().is_some());
+        assert!(db.add("1", 7, &a, 3, 5).unwrap().is_some());
     }
-    assert!(db.add(1, 7, &a, 3, 5).unwrap().is_none(), "a fourth on the book");
-    assert!(db.add(1, 8, &a, 3, 5).unwrap().is_some(), "another book has room");
-    assert!(db.add(1, 9, &a, 3, 5).unwrap().is_some());
-    assert!(db.add(1, 9, &a, 3, 5).unwrap().is_none(), "the sixth in all");
-    assert!(db.add(2, 7, &a, 3, 5).unwrap().is_some(), "someone else's count is theirs");
+    assert!(db.add("1", 7, &a, 3, 5).unwrap().is_none(), "a fourth on the book");
+    assert!(db.add("1", 8, &a, 3, 5).unwrap().is_some(), "another book has room");
+    assert!(db.add("1", 9, &a, 3, 5).unwrap().is_some());
+    assert!(db.add("1", 9, &a, 3, 5).unwrap().is_none(), "the sixth in all");
+    assert!(db.add("2", 7, &a, 3, 5).unwrap().is_some(), "someone else's count is theirs");
 }
 
 #[test]
@@ -434,9 +434,9 @@ async fn settings_are_one_store_for_the_page_and_the_reader() {
         .await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["values"]["pageColour"], "sepia");
-    assert_eq!(t.server.mine.lock().unwrap()[&ANN]["pageColour"], "sepia", "it went to the server's own store");
-    assert_eq!(t.server.mine.lock().unwrap()[&ANN]["twoPages"], true);
-    assert!(!t.server.mine.lock().unwrap()[&ANN].contains_key("ink"), "what only the reader has isn't sent there");
+    assert_eq!(t.server.mine.lock().unwrap()[ANN]["pageColour"], "sepia", "it went to the server's own store");
+    assert_eq!(t.server.mine.lock().unwrap()[ANN]["twoPages"], true);
+    assert!(!t.server.mine.lock().unwrap()[ANN].contains_key("ink"), "what only the reader has isn't sent there");
     assert_eq!(t.db().settings(ANN).unwrap().len(), 2, "the module keeps those two");
     assert!(!t.db().settings(ANN).unwrap().contains_key("pageColour"), "and not the page's");
 
@@ -470,7 +470,7 @@ async fn study_tools_are_wittyinks() {
     let (s, v) = t.put(ANN, json!({ "values": { "penOnly": true, "meaningGreen": "  Key idea ", "zoom": "page", "books": {} } })).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!((&v["values"]["penOnly"], &v["values"]["meaningGreen"]), (&json!(true), &json!("Key idea")));
-    assert_eq!(t.server.ink.lock().unwrap()[&ANN]["penOnly"], true, "it went to WittyInk");
+    assert_eq!(t.server.ink.lock().unwrap()[ANN]["penOnly"], true, "it went to WittyInk");
     assert!(!t.db().settings(ANN).unwrap().contains_key("penOnly"), "this module keeps none of it");
     assert!(!t.db().settings(ANN).unwrap().contains_key("meaningGreen"));
     assert_eq!(t.get(BOB).await["penOnly"], false, "another person's are their own");
@@ -626,7 +626,7 @@ async fn user_deleted_forgets_a_person() {
     // Other events, and an event with no person, change nothing.
     t.state.heard("library.removed", &json!({ "library": "1" })).unwrap();
     t.state.heard(witty::events::USER_DELETED, &json!({})).unwrap();
-    t.state.heard(witty::events::USER_DELETED, &json!({ "user": 0 })).unwrap();
+    t.state.heard(witty::events::USER_DELETED, &json!({ "user": "" })).unwrap();
     assert_eq!(t.list(BOB, BOOK).len(), 1);
 }
 
