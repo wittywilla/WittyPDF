@@ -79,7 +79,7 @@ Rust: `model.rs` (limits, `Fail`, `Ann`, `Input`), `store.rs`, `state.rs`, `host
 - **The view's own files in `connect-src` and `worker-src`.** A reader view's `connect-src` is the socket prefix and `http://<host>/api/reader/`; its `worker-src` is `blob:`. pdf.js fetches its WASM decoders, colour profiles, character maps and fonts, and starts its worker, from the view's own files. The browser check gives the view those two (as the coming SDK revision will); until the SDK does, a real host may block them (a page that needs a decoder would not draw). Nothing in the module works around it.
 - **`witty.copy` and `witty.open`** are not in the bridge yet. The kit's `host.copy` and `host.open` answer `false` until they are, so **Cite**, **Copy** and "More on Wiktionary" do nothing visible yet (`TODO` in the kit; no change here when the SDK adds them).
 - A frame with `sandbox="allow-scripts"` has no `allow-forms`: the search box and the page box use the Enter key, not a form.
-- **WittyInk** is pinned by commit (`8b5da94`, no tag yet): `package.json` for the kit, `Cargo.toml` for `witty-ink`.
+- **WittyInk** is pinned by commit (`0326785`, no tag yet): `package.json` for the kit, `Cargo.toml` for `witty-ink`.
 
 ## Memory and CPU
 
