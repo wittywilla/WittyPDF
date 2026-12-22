@@ -89,7 +89,7 @@ pub async fn remove<H: Hosting>(app: &App, host: &H, user: &str, item: &str, id:
 pub async fn get_place<H: Hosting>(app: &App, host: &H, user: &str, item: &str) -> Result<Value, Fail> {
     let item = item_id(item)?;
     host.visible(item).await?;
-    Ok(json!({"place": app.state.db()?.place(user, item)?}))
+    Ok(app.state.db()?.place(user, item)?.map_or_else(|| json!({}), |p| json!({"place": p})))
 }
 
 /// PUT /reader/{item}/place: the reader keeps where the person is. When is the module's to say.

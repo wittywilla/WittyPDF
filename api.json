@@ -1219,20 +1219,10 @@
       },
       "PlaceAnswer": {
         "type": "object",
-        "required": [
-          "place"
-        ],
+        "description": "`place` is left out when there is none.",
         "properties": {
           "place": {
-            "description": "The place, or null when there is none.",
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Place"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Place"
           }
         }
       },
@@ -1245,10 +1235,15 @@
         ],
         "properties": {
           "format": {
-            "const": "witty-notes"
+            "type": "string",
+            "enum": [
+              "witty-notes"
+            ]
           },
           "version": {
-            "const": 1
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1
           },
           "saved": {
             "type": "integer",

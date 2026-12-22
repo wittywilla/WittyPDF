@@ -364,7 +364,7 @@
           "id": "book",
           "component": "Shelf",
           "props": {
-            "title": "",
+            "title": "This PDF",
             "cardStyle": "book",
             "cardSize": "l",
             "detail": true,
@@ -579,75 +579,6 @@
       ]
     },
     {
-      "id": "wittypdf-format",
-      "kind": "custom",
-      "title": "{title}",
-      "icon": "folder",
-      "scope": "wittypdf",
-      "when": {
-        "hasLibrary": "books"
-      },
-      "ttlSeconds": 10,
-      "description": "The books of one format. The page's address carries what it is (item), its name (name) and the library (of).",
-      "sections": [
-        {
-          "id": "find-format-books",
-          "component": "SearchBox",
-          "props": {
-            "placeholder": "Search these PDFs",
-            "target": "format-books"
-          }
-        },
-        {
-          "id": "filters-format-books",
-          "component": "FilterBar",
-          "props": {
-            "target": "format-books",
-            "fields": [],
-            "sorts": [
-              "title",
-              "creator",
-              "added",
-              "released"
-            ],
-            "ownSorts": [
-              {
-                "value": "series",
-                "label": "Series"
-              },
-              {
-                "value": "read",
-                "label": "Last read",
-                "descFirst": true
-              }
-            ],
-            "showCount": true
-          }
-        },
-        {
-          "id": "format-books",
-          "component": "Grid",
-          "props": {
-            "title": "",
-            "cardStyle": "book",
-            "empty": "message",
-            "emptyText": "No PDFs here",
-            "emptyHint": "Change the search or the filters to see more.",
-            "emptyAction": {
-              "label": "Back to the shelf",
-              "to": "/page/wittypdf"
-            }
-          },
-          "source": {
-            "type": "wittypdf.books",
-            "format": "$item",
-            "library": "$of",
-            "filterable": true
-          }
-        }
-      ]
-    },
-    {
       "id": "wittypdf-genre",
       "kind": "custom",
       "title": "{title}",
@@ -847,23 +778,6 @@
           "maxLength": 300
         },
         {
-          "name": "format",
-          "type": "enum",
-          "label": "Format",
-          "help": "Only this format.",
-          "options": [
-            {
-              "value": "",
-              "label": "Every format"
-            },
-            {
-              "value": "pdf",
-              "label": "PDF"
-            }
-          ],
-          "default": ""
-        },
-        {
           "name": "genre",
           "type": "string",
           "label": "Genre",
@@ -978,10 +892,6 @@
             {
               "value": "author",
               "label": "Author"
-            },
-            {
-              "value": "format",
-              "label": "Format"
             },
             {
               "value": "genre",
