@@ -4,7 +4,7 @@
 //  - witty.json's view is the one the build makes, in the folder it names, with a page that runs under a
 //    view's strict content rules (one module script, one stylesheet, no inline script or style, nothing
 //    from outside) and pdf.js's worker and decoders beside it as the view's own files;
-//  - witty.json claims pdf for the reader and does not take books apart (no `book`);
+//  - witty.json claims pdf for the reader and does not take books apart (no `book`), and scans it;
 //  - every route the view calls is one api.json documents, and every route has its caller;
 //  - settings.json's three choices are what the reader reads and writes;
 //  - a PDF is opened as untrusted, with pdf.js unable to compile code from a document;
@@ -63,36 +63,38 @@ test('the module reads pdf, and the host serves the file: it takes no book apart
   assert.ok(!('book' in manifest.extends.readers[0]), 'book: true is for modules that take books apart (api.json would need readerInfo and the others)')
   const ops = Object.values(api.paths).flatMap((p) => Object.values(p).map((o) => o.operationId))
   for (const host of ['readerInfo', 'readerPage', 'readerChapter', 'readerSearch']) assert.ok(!ops.includes(host), host)
-  assert.ok(!manifest.extends.scan, 'the host reads a PDF\'s title and page count itself')
+  assert.deepEqual(manifest.extends.scan.extensions, ['.pdf'], 'the program reads titles, authors and covers')
 })
 
 test('every route the kit calls is one api.json documents, and every route has its caller', () => {
   const documented = new Map()
   for (const [path, item] of Object.entries(api.paths)) for (const op of Object.values(item)) documented.set(op.operationId, { path, op })
   // The operation ids WittyInk's adaptHost calls (kit/host.ts `OP`); read from the kit when it is installed.
-  let used = ['listAnnotations', 'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'getReaderSettings', 'putReaderSettings', 'define']
+  let used = ['listAnnotations', 'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'getReaderSettings', 'putReaderSettings', 'define', 'saveNotesFile', 'addNotesFile']
   const kit = join(root, 'node_modules/@wittywilla/wittyink/kit/host.ts')
   if (existsSync(kit)) {
     const block = /export const OP = \{([\s\S]*?)\} as const/.exec(readFileSync(kit, 'utf8'))[1]
     assert.deepEqual([...block.matchAll(/(\w+):/g)].map((m) => m[1]).sort(), [...used].sort(), 'the kit calls the ids this module documents')
   }
+  // The place is the view's own (web/place.ts), and Markdown is also a download for apps.
+  used = [...used, 'getPlace', 'putPlace', 'exportNotes']
   for (const id of used) assert.ok(documented.has(id), `${id} is not in api.json`)
-  for (const id of documented.keys()) assert.ok(used.includes(id), `${id} is in api.json and the kit never calls it`)
+  for (const id of documented.keys()) assert.ok(used.includes(id), `${id} is in api.json and nothing calls it`)
   const paths = [...documented.values()].map((d) => d.path).sort()
-  assert.deepEqual(paths, ['/reader/define', '/reader/settings', '/reader/settings', '/reader/{item}/annotations', '/reader/{item}/annotations', '/reader/{item}/annotations/{id}', '/reader/{item}/annotations/{id}'])
+  assert.deepEqual(paths, ['/reader/define', '/reader/settings', '/reader/settings', '/reader/{item}/annotations', '/reader/{item}/annotations', '/reader/{item}/annotations/{id}', '/reader/{item}/annotations/{id}', '/reader/{item}/notes.json', '/reader/{item}/notes.json', '/reader/{item}/notes.md', '/reader/{item}/place', '/reader/{item}/place'])
   // The view is built on the kit's adapter and the SDK's reader host, copies of the SDK's own files.
   const read = text('web/app/read.tsx')
-  assert.ok(read.includes('await readerHost(witty)') && read.includes('adaptHost(witty, base)'))
+  assert.ok(read.includes('await readerHost(witty)') && read.includes('await adaptHost(witty'))
   assert.ok(manifest.permissions.some((p) => p.capability === 'features.use' && p.features.includes('reader.ink')), 'it uses WittyInk\'s reader.ink')
   assert.deepEqual(manifest.uses, [{ name: 'reader.ink', range: '>=1.0.0 <2.0.0', optional: true }])
   assert.ok(documented.get('getReaderSettings').op.responses['200'].content['application/json'].schema.$ref.endsWith('SettingsAnswer'))
   assert.ok('define' in api.components.schemas.SettingsAnswer.properties, 'the settings answer says whether Define is offered')
 })
 
-test('the three choices of settings.json are the ones the reader reads and writes', () => {
+test('the reader\'s choices of settings.json are the ones the reader reads and writes', () => {
   const props = settings.properties
-  assert.deepEqual(Object.keys(props).sort(), ['pageColour', 'twoPages', 'zoom'])
-  for (const p of Object.values(props)) assert.equal(p['x-witty-scope'], 'person')
+  assert.deepEqual(Object.keys(props).sort(), ['dictionary', 'pageColour', 'twoPages', 'zoom'])
+  for (const [k, p] of Object.entries(props)) assert.equal(p['x-witty-scope'], k === 'dictionary' ? undefined : 'person', k)
   assert.deepEqual(props.zoom.enum, ['width', 'page'])
   assert.deepEqual(props.pageColour.enum, ['normal', 'sepia', 'dark'])
   assert.deepEqual([props.zoom.default, props.twoPages.default, props.pageColour.default], ['width', false, 'normal'])
@@ -131,7 +133,7 @@ test('a PDF is opened untrusted: no scripts or forms, read in parts, from files 
 })
 
 test('the look is built on the view tokens: every variable the styles use has a value', () => {
-  const css = [text('web/app/view.css'), text('web/app/pdf.css')]
+  const css = [text('web/app/view.css'), text('web/app/pdf.css'), text('web/failed.css')]
   const ink = 'node_modules/@wittywilla/wittyink'
   if (existsSync(join(root, ink))) for (const f of ['reader.css', 'kit.css']) css.push(text(`${ink}/kit/${f}`))
   const all = css.join('\n')
@@ -148,9 +150,8 @@ test('the look is built on the view tokens: every variable the styles use has a 
 })
 
 test('nothing of 0.9 is left, and the settings page is the host\'s', () => {
-  for (const gone of ['module.json', 'integration.json', 'sdui.json', 'register.ts', 'index.ts', 'PdfReader.tsx', 'pdfKeys.ts', 'pdf.css', 'sdui']) assert.ok(!existsSync(join(root, gone)), `${gone} is 0.9's`)
-  assert.ok(!existsSync(join(root, 'screens.json')), '0.9 had no page but its settings, which the host draws from settings.json')
-  assert.ok(!manifest.ui, 'no SDUI documents')
+  for (const gone of ['module.json', 'integration.json', 'sdui.json', 'register.ts', 'index.ts', 'PdfReader.tsx', 'pdfKeys.ts', 'pdf.css', 'sdui', 'crates/wittypdf/src/store.rs']) assert.ok(!existsSync(join(root, gone)), `${gone} is 0.9's`)
+  assert.deepEqual(manifest.ui.documents, ['screens.json'])
   const files = readdirSync(root, { recursive: true }).filter((f) => !/node_modules|target|\.git[\\/]|web[\\/]dist/.test(f))
   assert.deepEqual(files.filter((f) => f.endsWith('.go')), [], 'no Go')
 })
@@ -163,7 +164,7 @@ test('the version is one: witty.json, package.json and Cargo.toml', () => {
 
 test('the permissions say why, and ask for no more than the routes use', () => {
   const caps = manifest.permissions.map((p) => p.capability)
-  assert.deepEqual(caps, ['data', 'library.read', 'network', 'features.use'])
+  assert.deepEqual(caps, ['data', 'features.provide', 'features.use', 'history.read', 'history.write', 'library.read', 'library.write', 'media.read', 'network'])
   for (const p of manifest.permissions) assert.ok(p.why.length > 20, p.capability)
-  assert.deepEqual(manifest.permissions[2].hosts, ['api.dictionaryapi.dev'])
+  assert.deepEqual(manifest.permissions.at(-1).hosts, ['api.dictionaryapi.dev'])
 })

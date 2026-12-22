@@ -19,10 +19,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/build/pdf.mjs'
-import { centerline, cite, colorName, Define, exportNotes, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconContents, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, saveInk, laterSaver, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
+import { centerline, cite, colorName, Define, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconContents, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, saveInk, laterSaver, NotesFiles, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
 import './pdf.css'
 import { pdfKey } from './pdfKeys'
 import { loadPrefs, toSettings, type Prefs } from './prefs'
+import { textUnder } from './snap'
 import { whenVoices } from './speech'
 
 // WittyPDF: the PDF reader, for papers, textbooks and scans: pages drawn by pdf.js
@@ -42,7 +43,10 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.mjs', OWN).href
 const ASSETS = new URL('./pdfjs/', OWN).href
 
 // The reader host of the kit (adaptHost), and the device the view runs on (read.tsx adds it).
-type Host = ReturnType<typeof useHost> & { device?: string }
+type Host = ReturnType<typeof useHost> & { device?: string; finished?(done: boolean): void }
+
+/** Why a document isn't open: the server's problem, or `password` and `unreadable` for what pdf.js found. */
+export type Problem = { message?: string; code?: string; status?: number; fix?: string }
 
 type Size = { w: number; h: number } // a page in PDF points
 type Box = [number, number, number, number, number] // page, x, y, w, h (fractions of the page)
@@ -55,6 +59,9 @@ const ZOOM_LOW = 0.25
 const ZOOM_TOP = 5
 const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4]
 const FILTERS: Record<Prefs['theme'], string> = { normal: 'none', sepia: 'sepia(.35) brightness(.97)', dark: 'invert(.9) hue-rotate(180deg)' }
+
+// A rectangle of the window as a box on its page.
+const boxOn = (page: number, r: DOMRect, pr: DOMRect): Box => [page, (r.left - pr.left) / pr.width, (r.top - pr.top) / pr.height, r.width / pr.width, r.height / pr.height]
 
 // Joins the boxes of a selection that sit on the same line.
 function mergeBoxes(boxes: Box[]): Box[] {
@@ -75,12 +82,15 @@ type PageProps = {
   doc: PDFDocumentProxy; index: number; size: Size; scale: number; draw: boolean; theme: Prefs['theme']
   boxes: { a: Ann; b: Box }[]; strokes: { a: Ann; s: Stroke }[]; dark: boolean; bookmarked: boolean; mark: string; active: number
   onSize: (i: number, s: Size) => void
+  onBad: (e: unknown) => void
 }
 
-const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, strokes, dark, bookmarked, mark, active, onSize }: PageProps) {
+const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, strokes, dark, bookmarked, mark, active, onSize, onBad }: PageProps) {
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const text = useRef<HTMLDivElement | null>(null)
   const drawn = useRef(false)
+  const [bad, setBad] = useState(false) // the page can't be drawn
+  const [tries, setTries] = useState(0)
   const [laid, setLaid] = useState(0) // counts the times the text layer was made, so the marks are made again
   useEffect(() => {
     if (!draw) {
@@ -97,6 +107,9 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
     let layer: pdfjs.TextLayer | null = null
     let gone = false
     drawn.current = true
+    setBad(false)
+    // A damaged page says so and leaves the rest of the document readable.
+    const failed = (e: unknown) => { if (!gone && (e as Error)?.name !== 'RenderingCancelledException') { setBad(true); onBad(e) } }
     doc.getPage(index + 1).then(async (page: PDFPageProxy) => {
       if (gone) return
       const base = page.getViewport({ scale: 1 })
@@ -107,14 +120,14 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
       c.width = Math.floor(vp.width * ratio)
       c.height = Math.floor(vp.height * ratio)
       task = page.render({ canvas: c, canvasContext: c.getContext('2d', { alpha: false })!, viewport: vp, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined })
-      try { await task.promise } catch { return } // cancelled
+      try { await task.promise } catch (e) { return failed(e) }
       if (gone || !text.current) return
       text.current.replaceChildren()
       layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text.current, viewport: vp })
       try { await layer.render(); if (!gone) setLaid((k) => k + 1) } catch { /* cancelled */ }
-    }).catch(() => {})
+    }).catch(failed)
     return () => { gone = true; task?.cancel(); layer?.cancel() }
-  }, [doc, index, scale, draw]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc, index, scale, draw, tries]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The search words stay marked on every drawn page, the hit being looked at more strongly. A hit is found in the
   // text of the whole page, as the search finds it, so one that runs from one text piece into the next is marked
@@ -160,6 +173,12 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
         {strokes.map(({ a, s }) => <InkStroke key={a.id} s={s} color={a.color} blend={!dark} grain="ink-grain-pdf" />)}
       </svg>
       {bookmarked && <div className="rd-ribbon" aria-label="Bookmarked page" />}
+      {bad && draw && (
+        <div className="pdf-bad" role="alert" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+          <p>Page {index + 1} can’t be shown. It may be damaged.</p>
+          <button type="button" className="btn sm" onClick={() => setTries((n) => n + 1)}>Try again</button>
+        </div>
+      )}
     </div>
   )
 })
@@ -211,11 +230,10 @@ function rove(e: React.KeyboardEvent<HTMLElement>) {
 
 // ---------------------------------------------------------------- reader
 
-export default function PdfReader() {
+export default function PdfReader({ fail }: { fail: (problem: Problem) => void }) {
   const host = useHost() as Host
   const { book: it, close, toast } = host
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
-  const [err, setErr] = useState('')
   const [sizes, setSizes] = useState<Size[]>([])
   const [p, setP] = useState<Prefs>(() => loadPrefs(host.settings.get(), host.key))
   const savePrefs = useMemo(() => laterSaver((v) => host.settings.save(v)), [host])
@@ -266,18 +284,24 @@ export default function PdfReader() {
   // here) and fonts are not compiled with eval (pdf.js 6.5 removed that path entirely).
   useEffect(() => {
     const task = pdfjs.getDocument({ ...host.pdf, enableXfa: false, disableAutoFetch: true, rangeChunkSize: 1 << 18, wasmUrl: ASSETS + 'wasm/', iccUrl: ASSETS + 'iccs/', cMapUrl: ASSETS + 'cmaps/', cMapPacked: true, standardFontDataUrl: ASSETS + 'standard_fonts/' })
+    let gone = false
     task.promise.then(async (d) => {
       const first = (await d.getPage(1)).getViewport({ scale: 1 })
+      if (gone) return
       setSizes(Array.from({ length: d.numPages }, () => ({ w: first.width, h: first.height })))
       const start = host.start
       keep.current = { page: Math.min(d.numPages - 1, Math.floor(start)), frac: start % 1 }
       setDoc(d)
     }).catch((e) => {
+      if (gone) return
       const locked = e?.name === 'PasswordException'
       host.report?.('warn', locked ? 'a PDF is password-protected' : 'a PDF could not be opened', locked ? undefined : { stack: errText(e) })
-      setErr(locked ? 'This PDF is protected by a password, so it can’t be opened here. You can download it, and open it with its password in another program.' : 'This PDF can’t be opened. The file may be damaged.')
+      // The server's answer (gone, not allowed, away) isn't the file's fault.
+      if (locked) fail({ code: 'password' })
+      else if (e?.name === 'ResponseException') fail(e.status ? { status: e.status } : {})
+      else fail({ code: 'unreadable' })
     })
-    return () => { task.destroy() }
+    return () => { gone = true; task.destroy() }
   }, [host.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -346,6 +370,8 @@ export default function PdfReader() {
       if (el && el.offsetTop + el.offsetHeight > lo && el.offsetTop < hi) s.add(i)
     }
     setNear((old) => (old.size === s.size && [...s].every((i) => old.has(i)) ? old : s))
+    const last = pageEl(n - 1)
+    if (doc && last) host.finished?.(last.offsetTop + last.offsetHeight <= sc.scrollTop + sc.clientHeight + 4)
     const pos = w.page + w.frac
     if (Math.abs(pos - saved.current) > 0.05) {
       saved.current = pos
@@ -353,6 +379,8 @@ export default function PdfReader() {
       ;(onScroll as any).t = setTimeout(() => host.saveProgress(pos, n), 800)
     }
   }
+  const badReported = useRef(false)
+  const onBad = useCallback((e: unknown) => { if (!badReported.current) { badReported.current = true; host.report?.('warn', 'a page of a PDF could not be drawn', { stack: errText(e) }) } }, [host])
   const onSize = useCallback((i: number, s: Size) => setSizes((cur) => { const c = [...cur]; c[i] = s; return c }), [])
 
   // Zoom that follows the fingers or the wheel: the pages are scaled where they are while it goes on, around the
@@ -500,18 +528,17 @@ export default function PdfReader() {
       if (r.width < 1 || r.height < 1) continue
       const el = (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) as HTMLElement | null)?.closest('[data-page]') as HTMLElement | null
       if (!el) continue
-      const pr = el.getBoundingClientRect()
-      boxes.push([Number(el.dataset.page), (r.left - pr.left) / pr.width, (r.top - pr.top) / pr.height, r.width / pr.width, r.height / pr.height])
+      boxes.push(boxOn(Number(el.dataset.page), r, el.getBoundingClientRect()))
     }
     if (!boxes.length) { setSel(null); return }
     const b = range.getBoundingClientRect()
     setSel({ x: b.left + b.width / 2, y: b.top, y2: b.bottom, quote, boxes: mergeBoxes(boxes) })
     setEdit(null)
   }
-  const addHighlight = async (color: string) => {
-    if (!sel) return null
-    const page = sel.boxes[0][0]
-    const a = await A.add({ kind: 'highlight', chapter: page, pos: page + sel.boxes[0][2], quote: sel.quote, color: colorName(color), data: JSON.stringify(sel.boxes) })
+  const addHighlight = async (color: string, what: { quote: string; boxes: Box[] } | null = sel) => {
+    if (!what) return null
+    const page = what.boxes[0][0]
+    const a = await A.add({ kind: 'highlight', chapter: page, pos: page + what.boxes[0][2], quote: what.quote, color: colorName(color), data: JSON.stringify(what.boxes) })
     window.getSelection()?.removeAllRanges()
     setSel(null)
     return a
@@ -636,6 +663,16 @@ export default function PdfReader() {
     const el = pageEl(dr.page)
     if (!el) { live.current?.setAttribute('d', ''); return }
     const r = el.getBoundingClientRect()
+    // A highlighter line across text becomes a text highlight.
+    if (dr.tool === 'marker' && ink.snap) {
+      const xs = dr.pts.filter((_, i) => i % 3 === 0), ys = dr.pts.filter((_, i) => i % 3 === 1)
+      const under = textUnder(el, Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys))
+      if (under) {
+        live.current?.setAttribute('d', '')
+        await addHighlight(ink.color.marker, { quote: under.quote, boxes: mergeBoxes(under.rects.map((x) => boxOn(dr.page, x, r))) })
+        return
+      }
+    }
     const k = r.width / (sizes[dr.page]?.w || 1)
     const pts = dr.pts.map((v, i) => (i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(((v - (i % 3 === 0 ? r.left : r.top)) / k) * 100) / 100))
     const s: Stroke = { t: dr.tool, w: Math.round((ink.size[dr.tool] / k) * 100) / 100, o: ink.opacity[dr.tool], a: 0, pts }
@@ -706,7 +743,6 @@ export default function PdfReader() {
   keyRef.current = onKey
   useEffect(() => { const k = (e: KeyboardEvent) => keyRef.current(e); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
 
-  if (err) return <div className="reader center"><div className="error">{err}<br /><button className="btn" onClick={close}>Back</button></div></div>
   const place = (c: number) => `Page ${c + 1}`
   const mark = find?.q ?? ''
   const activeOn = (i: number) => {
@@ -725,7 +761,7 @@ export default function PdfReader() {
           <div ref={pagesRef} className={'pdf-pages' + (cols === 2 ? ' spread' : '')} style={{ gap: GAP }}>
             {sizes.map((s, i) => (
               <Page key={i} doc={doc} index={i} size={s} scale={scale} draw={near.has(i)} theme={p.theme} dark={dark}
-                boxes={byPage.boxes.get(i) || NONE} strokes={byPage.strokes.get(i) || NONE} bookmarked={bookmarks.has(i)} mark={mark} active={activeOn(i)} onSize={onSize} />
+                boxes={byPage.boxes.get(i) || NONE} strokes={byPage.strokes.get(i) || NONE} bookmarked={bookmarks.has(i)} mark={mark} active={activeOn(i)} onSize={onSize} onBad={onBad} />
             ))}
           </div>
         )}
@@ -753,7 +789,8 @@ export default function PdfReader() {
       </div>
 
       {inkMode ? (
-        <InkBar p={ink} set={setInk} undo={A.undo} redo={A.redo} canUndo={A.canUndo} canRedo={A.canRedo} done={() => setInkMode(false)} />
+        <InkBar p={ink} set={setInk} undo={A.undo} redo={A.redo} canUndo={A.canUndo} canRedo={A.canRedo} done={() => setInkMode(false)}
+          extra={<><span className="ink-sep" /><button className="ink-tool" onClick={() => goTo(current - cols)} disabled={current <= 0} aria-label="Previous page" title="Previous page"><IconPrev /></button><button className="ink-tool" onClick={() => goTo(current + cols)} disabled={current >= n - 1} aria-label="Next page" title="Next page"><IconNext /></button></>} />
       ) : (
         <div className={'reader-foot' + (bar || panel ? '' : ' hidden')}>
           <button className="ibtn" onClick={() => goTo(current - cols)} disabled={current <= 0} aria-label="Previous page" title="Previous page"><IconPrev /></button>
@@ -784,8 +821,7 @@ export default function PdfReader() {
       )}
 
       {panel && (
-        <Sheet title={{ contents: 'Contents', notes: 'Notes & highlights', search: 'Search', display: 'Display' }[panel]} onClose={() => setPanel(null)}
-          actions={panel === 'notes' && anns.length > 0 ? <button className="btn sm ghost" onClick={() => void exportNotes(host, it, anns, labels, place)} title="Save as Markdown">Export</button> : undefined}>
+        <Sheet title={{ contents: 'Contents', notes: 'Notes & highlights', search: 'Search', display: 'Display' }[panel]} onClose={() => setPanel(null)}>
           {panel === 'contents' && (
             <>
               <div className="seg pdf-tabs">{(['outline', 'pages'] as const).map((v) => <button key={v} className={tab === v ? 'active' : ''} aria-pressed={tab === v} onClick={() => setTab(v)}>{v === 'outline' ? 'Outline' : 'Pages'}</button>)}</div>
@@ -794,7 +830,7 @@ export default function PdfReader() {
                 : <div className="pdf-outline" data-rove onKeyDown={rove} role="group" aria-label="Outline">{(() => {
                   let cur = -1
                   outlineAt.forEach((pg, i) => { if (pg >= 0 && pg <= current) cur = i })
-                  const rows: JSX.Element[] = []
+                  const rows: React.JSX.Element[] = []
                   let skip: number | null = null
                   outlineItems.forEach((o, i) => {
                     if (skip !== null && o.depth > skip) return
@@ -813,10 +849,11 @@ export default function PdfReader() {
               {tab === 'pages' && doc && <div className="pdf-thumbs" data-rove onKeyDown={rove}>{sizes.map((_, i) => <Thumb key={i} doc={doc} index={i} current={i === current} go={() => { goTo(i); setPanel(null) }} />)}</div>}
             </>
           )}
-          {panel === 'notes' && (
+          {panel === 'notes' && (<>
             <NotesPanel anns={anns} labels={labels} setLabel={setLabel} place={place} remove={deleteAnn}
               open={(a) => { goTo(a.chapter, Math.max(0, a.pos - a.chapter - 0.05)); setPanel(null) }} />
-          )}
+            <NotesFiles it={it} anns={anns} labels={labels} heading={place} reload={A.reload} />
+          </>)}
           {panel === 'search' && (
             <>
               <div>
@@ -860,13 +897,13 @@ export default function PdfReader() {
       {sel && (
         <SelectionBar x={sel.x} y={sel.y} y2={sel.y2} quote={sel.quote} labels={labels} onHighlight={(c) => addHighlight(c)} onClose={() => setSel(null)}
           onNote={async () => { const s = sel; const a = await addHighlight('yellow'); if (a) setEdit({ ann: a, x: s.x, y: s.y2 }) }}
-          onDefine={host.define ? setDefine : undefined} onCite={() => void host.copy(cite(it, sel.quote, `p. ${sel.boxes[0][0] + 1}`))} onSearch={search}
+          onDefine={host.define ? setDefine : undefined} onCite={() => host.copy(cite(it, sel.quote, `p. ${sel.boxes[0][0] + 1}`))} onSearch={search}
           onRead={voices ? () => readAloud(sel.quote.trim()) : undefined} />
       )}
       {edit && (
         <HighlightEditor ann={edit.ann} x={edit.x} y={edit.y} labels={labels} onDone={() => setEdit(null)} onRemove={() => deleteAnn(edit.ann)}
           onColor={(c) => { A.update(edit.ann, { color: c }); setEdit({ ...edit, ann: { ...edit.ann, color: c } }) }} onNote={(note) => A.update(edit.ann, { note })}
-          onCite={() => void host.copy(cite(it, edit.ann.quote, `p. ${edit.ann.chapter + 1}`))} />
+          onCite={() => host.copy(cite(it, edit.ann.quote, `p. ${edit.ann.chapter + 1}`))} />
       )}
       {define && <Define word={define} onClose={() => setDefine(null)} />}
     </div>

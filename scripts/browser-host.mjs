@@ -84,7 +84,7 @@ const frame = document.getElementById('v')
 window.__log = []
 const params = { item: '10', format: 'pdf', start: 0, key: 'made-up-key', book: { title: 'A made-up document', author: 'Nobody' } }
 const answers = {
-  hello: () => ({ api: '7', module: 'wittypdf', view: 'read', params, person: { id: 1, name: 'Alex', admin: true }, device: 'web', platform: 'web', theme: { mode: 'dark', tokens: {} }, locale: 'en' }),
+  hello: () => ({ api: '7', module: 'wittypdf', view: 'read', params, person: { id: 'p1', name: 'Alex', admin: true }, device: 'web', platform: 'web', theme: { mode: 'dark', tokens: {} }, locale: 'en' }),
   call: async (p) => {
     const r = await fetch('/api/' + p.operation, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) })
     const j = await r.json()
@@ -162,8 +162,12 @@ export function fixtures(module, state = { annotations: [], settings: {}, next: 
         }
         case 'updateAnnotation': { const a = state.annotations.find((x) => x.id === Number(path.id)); if (!a) return json({ message: 'no' }, 404); Object.assign(a, b); return json({}) }
         case 'removeAnnotation': state.annotations = state.annotations.filter((x) => x.id !== Number(path.id)); return json({})
-        case 'getReaderSettings': return json({ values: state.settings, define: true })
+        case 'getReaderSettings': return json({ values: state.settings, define: true, files: true })
         case 'putReaderSettings': state.settings = { ...state.settings, ...b.values }; return json({ values: state.settings })
+        case 'getPlace': return json({ place: state.places?.[path.item] ?? null })
+        case 'putPlace': (state.places ??= {})[path.item] = b; return json({})
+        case 'saveNotesFile': return json({ format: 'witty-notes', version: 1, made: 0, books: [] })
+        case 'addNotesFile': return json({ added: 0 })
         case 'define': return json({ definitions: [{ word: 'needle', meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'a thin pointed tool' }] }] }] })
         default: return json({ message: `no route ${operation}` }, 404)
       }

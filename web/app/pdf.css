@@ -14,6 +14,9 @@
 .pdf-marks div { position: absolute; border-radius: 2px; mix-blend-mode: multiply; }
 .theme-dark .pdf-marks div { mix-blend-mode: screen; }
 .pdf-marks div.noted { box-shadow: inset 0 -2px 0 rgba(0,0,0,.45); }
+.pdf-bad { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px; box-sizing: border-box; text-align: center; background: var(--bg-2); color: var(--fg); font: 15px/1.5 var(--font); }
+.pdf-bad p { margin: 0; max-width: 40ch; }
+.pdf-bad button { min-height: 44px; }
 .pdf-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
 .pdf-live { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
 .pdf-inking { touch-action: none; cursor: crosshair; }
