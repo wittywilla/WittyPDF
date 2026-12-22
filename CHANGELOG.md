@@ -3,6 +3,21 @@
 What changed in WittyPDF, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## 0.6.0-alpha
+
+### What's new
+
+- **Made for WittyMediaServer 0.10.** Module API 7. The reader is a view of the module (`views.read`), and a small Rust program keeps each person's notes, highlights, handwriting, display choices and word lookups. The host serves the PDF itself.
+
+### Changed
+
+- The three display choices (zoom, two pages, page colour) live in one place, the person's settings; the settings page and the reader agree. A zoom in percent is kept per document by the module.
+- Search stays in the reader. Read aloud shows only when the device has a voice.
+- Notes are exported through the app's save, not a download link.
+
+- Copy and Cite go through the app's clipboard, and links open outside the app.
+- A PDF that can't be read says why.
+
 ## 0.5.0
 
 ### What's new

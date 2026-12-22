@@ -1,0 +1,26 @@
+[package]
+name = "wittypdf"
+description = "WittyPDF, a module for WittyMediaServer: the notes, highlights, handwriting and reading choices of the PDF reader."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tracing = "0.1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "ccb9a104a8ead7f6a0a63926f856bed9a1c57824" }
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "86125d3c35e99d0511fd0cd207973772d66d908d" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
