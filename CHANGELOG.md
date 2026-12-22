@@ -9,10 +9,21 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 - **Made for WittyMediaServer 0.10.** Module API 7. The reader is a view of the module (`views.read`), and a small Rust program keeps each person's notes, highlights, handwriting, display choices and word lookups. The host serves the PDF itself.
 
+- **A shelf of PDFs:** Continue reading, next in a series, new, and tabs for every PDF, series, authors and genres, with search. Mark as read and back.
+- **Titles, authors, pages and covers** are read from the files when a library is scanned.
+- **Save and bring back your notes:** as Markdown, or as a file that this and the other readers take back. Nothing is added twice.
+- **A highlighter stroke over text marks the text** (switch it off in the pen's choices). Previous and next page are in the handwriting bar.
+- **A PDF that can't be opened** gets a page that says why, with Try again. A damaged page says so and leaves the others readable.
+- **Your notes in PDFs show in WittyInk's page of all your notes.**
+- An administrator can switch the online dictionary off.
+
 ### Changed
 
+- Your place is kept by the module too, so the shelf shows it wherever it runs.
+- Notes and places are refused for a book you may not open, on every route, not only when they are added.
 - The three display choices (zoom, two pages, page colour) live in one place, the person's settings; the settings page and the reader agree. A zoom in percent is kept per document by the module.
 - Search stays in the reader. Read aloud shows only when the device has a voice.
+- Long words of a note are cut to the limits of the file of notes (a quote 4,000 characters, a note 10,000) instead of refused.
 - Notes are exported through the app's save, not a download link.
 
 - Copy and Cite go through the app's clipboard, and links open outside the app.
