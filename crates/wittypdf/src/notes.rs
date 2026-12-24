@@ -100,10 +100,16 @@ pub async fn get_place<H: Hosting>(app: &App, host: &H, user: &str, item: &str) 
     Ok(place.map_or_else(|| json!({}), |p| json!({"place": p})))
 }
 
+/// A place a reader sent. An object only: a list would be read as one too, the start of the book.
+pub fn place_of(body: &[u8]) -> Option<Place> {
+    let sent: serde_json::Map<String, Value> = serde_json::from_slice(body).ok()?;
+    serde_json::from_value(Value::Object(sent)).ok().filter(Place::fits)
+}
+
 /// PUT /reader/{item}/place: the reader keeps where the person is. When is the module's to say.
 pub async fn put_place<H: Hosting>(app: &App, host: &H, user: &str, item: &str, body: &[u8]) -> Result<Value, Fail> {
     let item = item_id(item)?;
-    let place: Place = serde_json::from_slice(body).ok().filter(Place::fits).ok_or_else(|| Fail::bad("that isn't a place in a book"))?;
+    let place = place_of(body).ok_or_else(|| Fail::bad("that isn't a place in a book"))?;
     host.visible(item).await?;
     app.state.db()?.put_place(user, item, &place)?;
     app.shelves.clear();
