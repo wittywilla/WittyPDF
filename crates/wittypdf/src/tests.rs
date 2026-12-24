@@ -345,7 +345,10 @@ fn manifest_matches_the_program() {
         .map(|e| e.as_str().or_else(|| e["type"].as_str()).unwrap().to_owned())
         .collect();
     use witty::events as ev;
-    assert_eq!(events, [ev::USER_DELETED, ev::LIBRARY_ITEM_ADDED, ev::LIBRARY_ITEM_CHANGED, ev::LIBRARY_ITEM_REMOVED, ev::LIBRARY_SCAN_FINISHED]);
+    assert_eq!(
+        events,
+        [ev::USER_DELETED, ev::LIBRARY_ITEM_ADDED, ev::LIBRARY_ITEM_CHANGED, ev::LIBRARY_ITEM_REMOVED, ev::LIBRARY_SCAN_FINISHED]
+    );
     assert_eq!(m["extends"]["scan"]["extensions"], json!([witty_pdf::formats::EXTENSION]));
     assert_eq!(m["routes"], "api.json");
     assert_eq!(m["settings"], "settings.json");
@@ -385,7 +388,10 @@ fn person_keys_are_the_settings_of_the_page() {
     for (k, p) in &props {
         assert_eq!(p["x-witty-scope"], "person", "{k}");
         // What the route accepts is what the page offers.
-        let offered: Vec<Value> = p["oneOf"].as_array().map(|c| c.iter().map(|c| c["const"].clone()).collect()).unwrap_or_else(|| vec![json!(true), json!(false)]);
+        let offered: Vec<Value> = p["oneOf"]
+            .as_array()
+            .map(|c| c.iter().map(|c| c["const"].clone()).collect())
+            .unwrap_or_else(|| vec![json!(true), json!(false)]);
         for v in offered {
             assert!(routes::valid_choice(k, &v), "{k}={v}");
         }
