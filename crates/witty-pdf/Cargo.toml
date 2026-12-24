@@ -15,7 +15,7 @@ library = ["dep:serde", "dep:serde_json", "dep:witty-ink"]
 store = ["library", "dep:rusqlite"]
 
 [dependencies]
-witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "7930c5c95741c6b5b6ba1edd4a065c178f92a126", optional = true }
+witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "fbace6517fa01c420146b7341b5dcc54f2614273", optional = true }
 hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 miniz_oxide = "0.9"
