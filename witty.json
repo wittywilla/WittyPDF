@@ -11,6 +11,7 @@
   "server": ">=0.10.0-alpha <0.11.0",
   "summary": "PDFs with selectable text, zoom, outline, thumbnails and search, a shelf of them with covers, and highlights, notes and handwriting.",
   "description": "docs/description.md",
+  "icon": "icon.svg",
   "categories": [
     "books"
   ],
