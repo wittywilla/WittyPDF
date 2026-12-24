@@ -62,6 +62,9 @@ const ZOOM_TOP = 5
 const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4]
 const FILTERS: Record<Prefs['theme'], string> = { normal: 'none', sepia: 'sepia(.35) brightness(.97)', dark: 'invert(.9) hue-rotate(180deg)' }
 
+// How long nothing may be heard of a document being opened.
+const STALL = 30_000
+
 // Small pages in a grid: the kit's icons have none that says so.
 const IconThumbs = () => <svg viewBox="0 0 24 24" width={20} height={20} fill="currentColor" aria-hidden="true"><path d="M4 3h6v8H4zm10 0h6v8h-6zM4 13h6v8H4zm10 0h6v8h-6z" /></svg>
 
@@ -321,6 +324,20 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
   useEffect(() => {
     const task = pdfjs.getDocument({ ...host.pdf, enableXfa: false, disableAutoFetch: true, rangeChunkSize: 1 << 18, wasmUrl: ASSETS + 'wasm/', iccUrl: ASSETS + 'iccs/', cMapUrl: ASSETS + 'cmaps/', cMapPacked: true, standardFontDataUrl: ASSETS + 'standard_fonts/' })
     let gone = false
+    // A document that never arrives says so: when nothing more of it is heard for this long, waiting is over.
+    let quiet = 0
+    const listen = () => {
+      clearTimeout(quiet)
+      quiet = window.setTimeout(() => {
+        gone = true
+        task.destroy()
+        host.report?.('warn', 'a PDF never finished opening')
+        fail({ code: 'stalled' })
+      }, STALL)
+    }
+    listen()
+    task.onProgress = () => { if (quiet) listen() }
+    const heard = () => { clearTimeout(quiet); quiet = 0 }
     task.promise.then(async (d) => {
       // The module has refused a locked file before this (read.tsx). pdf.js mends files whose table the module couldn't
       // read, and opens one with only an owner password without asking: a lock found now is refused all the same.
@@ -329,6 +346,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       const right = (await d.getViewerPreferences().catch(() => null))?.Direction === 'R2L'
       const first = (await d.getPage(1)).getViewport({ scale: 1 })
       if (gone) return
+      heard()
       setRtl(right)
       setSizes(Array.from({ length: d.numPages }, () => ({ w: first.width, h: first.height })))
       const start = host.start
@@ -336,6 +354,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       setDoc(d)
     }).catch((e) => {
       if (gone) return
+      heard()
       const locked = e?.name === 'PasswordException'
       host.report?.('warn', locked ? 'a PDF is password-protected' : 'a PDF could not be opened', locked ? undefined : { stack: errText(e) })
       // The app's answer (gone, not allowed, away) isn't the file's fault.
@@ -343,7 +362,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       else if (e?.name === 'ResponseException') fail(e.status ? { status: e.status } : {})
       else fail({ code: 'unreadable' })
     })
-    return () => { gone = true; task.destroy() }
+    return () => { gone = true; heard(); task.destroy() }
   }, [host.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

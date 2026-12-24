@@ -7,6 +7,7 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 ### What's new
 
+- A PDF that never finishes opening says so, with a way back, instead of waiting for ever.
 - **Settings read as plain words:** every choice has a name, and explanations are full sentences.
 - A plain first page gives way to the first of the next few with a drawing.
 - PDFs already in the library get their covers when the module is updated.
