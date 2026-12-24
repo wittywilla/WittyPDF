@@ -7,6 +7,7 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 ### What's new
 
+- **With no books library the shelf says so**, and an administrator has a button to add one.
 - **Made for WittyMediaServer 0.10.** Module API 7. The reader is a view of the module (`views.read`), and a small Rust program keeps each person's notes, highlights, handwriting, display choices and word lookups. The host serves the PDF itself.
 
 - **The reader opens in the web views of older TVs too:** where a browser lacks what the newest build of the PDF library needs, its older build is loaded.
