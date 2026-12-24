@@ -31,7 +31,7 @@
 .pdf-strip { position: absolute; inset-inline-start: 0; top: 0; bottom: 0; z-index: 3; width: 8.5rem; display: flex; flex-direction: column; gap: var(--sp-2); overflow: auto; padding: calc(var(--target) + var(--sp-6)) var(--sp-2) 7rem; background: var(--surface-raised); border-inline-end: 1px solid var(--border); }
 .pdf2.has-strip > .pdf-scroll { inset: 0 0 0 8.5rem; }
 [dir="rtl"] .pdf2.has-strip > .pdf-scroll { inset: 0 8.5rem 0 0; }
-.pdf-thumb { display: grid; justify-items: center; align-content: start; gap: var(--sp-1); min-height: var(--target); padding: var(--sp-2); border: 0; border-radius: var(--radius); background: none; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; transition: background var(--fast); }
+.pdf-thumb { display: grid; justify-items: center; align-content: start; gap: var(--sp-1); min-height: var(--target); padding: var(--sp-2); border: 0; border-radius: var(--control-radius, var(--radius, 8px)); background: none; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; transition: background var(--fast); }
 .pdf-thumb:hover { background: var(--hover); color: var(--text); }
 .pdf-thumb:active { background: var(--pressed); }
 .pdf-thumb:focus-visible { outline-offset: calc(var(--ring) * -1); }
@@ -43,6 +43,7 @@
 .pdf-find, .pdf-return { position: absolute; inset-inline: var(--sp-3); bottom: 7.5rem; z-index: 4; width: fit-content; max-width: calc(100% - var(--sp-6)); margin-inline: auto; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); }
 .pdf-find { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1); font-size: var(--text-sm); font-weight: 600; }
 .pdf-find span { min-width: 0; overflow-wrap: anywhere; }
+.pdf-return { border-radius: var(--control-radius, var(--radius, 8px)); }
 .pdf-return:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)) var(--surface-raised); }
 .pdf-return:active:not(:disabled) { background: linear-gradient(var(--pressed), var(--pressed)) var(--surface-raised); }
 .pdf-return svg { width: var(--icon); height: var(--icon); }
@@ -55,7 +56,7 @@
 
 /* In the bars: the zoom and the page number. */
 .pdf-zoom { display: flex; align-items: center; flex: none; }
-.pdf-zoom-level { min-width: 5rem; min-height: var(--target); padding-inline: var(--sp-2); border: 0; border-radius: var(--radius); background: var(--field); color: var(--text); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; transition: background var(--fast); }
+.pdf-zoom-level { min-width: 5rem; min-height: var(--target); padding-inline: var(--sp-2); border: 0; border-radius: var(--control-radius, var(--radius, 8px)); background: var(--field); color: var(--text); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; transition: background var(--fast); }
 .pdf-zoom-level:hover { background: linear-gradient(var(--hover), var(--hover)) var(--field); }
 .pdf-zoom-level:active { background: linear-gradient(var(--pressed), var(--pressed)) var(--field); }
 .pdf-pg { width: 4.5em; min-height: var(--target); padding-inline: var(--sp-1); border: 1px solid var(--border); border-radius: var(--radius); background: var(--field); color: var(--text); font-weight: 600; text-align: center; }
