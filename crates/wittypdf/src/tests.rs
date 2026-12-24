@@ -385,7 +385,7 @@ fn person_keys_are_the_settings_of_the_page() {
     for (k, p) in &props {
         assert_eq!(p["x-witty-scope"], "person", "{k}");
         // What the route accepts is what the page offers.
-        let offered: Vec<Value> = p["enum"].as_array().cloned().unwrap_or_else(|| vec![json!(true), json!(false)]);
+        let offered: Vec<Value> = p["oneOf"].as_array().map(|c| c.iter().map(|c| c["const"].clone()).collect()).unwrap_or_else(|| vec![json!(true), json!(false)]);
         for v in offered {
             assert!(routes::valid_choice(k, &v), "{k}={v}");
         }
