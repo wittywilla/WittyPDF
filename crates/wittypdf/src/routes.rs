@@ -287,15 +287,9 @@ async fn reader_page(
     Ok((StatusCode::OK, h, pages::page(&app, &host(&cx), &item, n, width).await?).into_response())
 }
 
-async fn reader_words(
-    witty::web::State(app): AppState,
-    cx: Cx,
-    Path((item, n)): Path<(String, usize)>,
-    Query(q): Asked,
-) -> Result<Response, Fail> {
+async fn reader_words(witty::web::State(app): AppState, cx: Cx, Path((item, n)): Path<(String, usize)>) -> Result<Response, Fail> {
     who_of(cx.person())?;
-    let from = asked(q, "from").map_or(Ok(0), |f| f.parse()).map_err(|_| Fail::bad("from is a word's number"))?;
-    Ok(reply(200, &pages::words(&app, &host(&cx), &item, n, from).await?))
+    Ok(reply(200, &pages::words(&app, &host(&cx), &item, n).await?))
 }
 
 async fn reader_chapter() -> Fail {

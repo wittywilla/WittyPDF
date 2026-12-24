@@ -283,7 +283,7 @@ fn highlight(page: i64, y: f64) -> Value {
 }
 
 /// Every route api.json documents is one the program answers, with the same operation id, and the
-/// reverse; each is for a signed-in person.
+/// reverse; each is for a signed-in person, and what an app's own reader asks for comes through the host.
 #[test]
 fn integration_routes() {
     let api: Value = serde_json::from_str(include_str!("../../../api.json")).unwrap();
@@ -291,7 +291,9 @@ fn integration_routes() {
     for (path, item) in api["paths"].as_object().unwrap() {
         for (method, op) in item.as_object().unwrap() {
             documented.push((method.to_uppercase(), path.clone(), op["operationId"].as_str().unwrap().to_owned()));
-            assert_eq!(op["x-witty-auth"], "user", "{method} {path}");
+            let pages = ["/info", "/pages/{n}", "/pages/{n}/words", "/chapter", "/search"];
+            let by = if pages.iter().any(|p| *path == format!("/reader/{{item}}{p}")) { "host" } else { "user" };
+            assert_eq!(op["x-witty-auth"], by, "{method} {path}");
         }
     }
     let mut answered: Vec<_> = ROUTES.iter().map(|(m, p, o)| ((*m).to_owned(), (*p).to_owned(), (*o).to_owned())).collect();
@@ -602,8 +604,8 @@ async fn pages_are_given_to_those_who_may_open_the_book() {
     assert_eq!(info, json!({ "pages": 2, "toc": [], "sizes": [[200.0, 100.0], [200.0, 100.0]] }));
     assert!(pages::page(&t.app, &ann, "free", 1, 100).await.unwrap().starts_with(&[0xff, 0xd8]), "a JPEG");
     assert_eq!(pages::page(&t.app, &ann, "free", 2, 100).await.unwrap_err().status, 404);
-    let words = pages::words(&t.app, &ann, "free", 0, 1).await.unwrap();
-    assert_eq!((words["words"].as_array().unwrap().len(), &words["words"][0]["text"]), (1, &json!("tide")));
+    let words = pages::words(&t.app, &ann, "free", 0).await.unwrap();
+    assert_eq!((words["words"].as_array().unwrap().len(), &words["words"][0]["text"]), (2, &json!("low")));
     let found = async |q: &str| pages::search(&t.app, &ann, "free", q.into()).await.map(|v| v["hits"].clone());
     assert_eq!(found("WATER").await.unwrap()[0]["chapter"], 1);
     assert_eq!(found("snow").await.unwrap(), json!([]));
@@ -615,7 +617,7 @@ async fn pages_are_given_to_those_who_may_open_the_book() {
     let bob = t.host(BOB);
     assert_eq!(pages::info(&t.app, &bob, "free").await.unwrap_err().status, 404);
     assert_eq!(pages::page(&t.app, &bob, "free", 0, 100).await.unwrap_err().status, 404);
-    assert_eq!(pages::words(&t.app, &bob, "free", 0, 0).await.unwrap_err().status, 404);
+    assert_eq!(pages::words(&t.app, &bob, "free", 0).await.unwrap_err().status, 404);
     assert_eq!(pages::search(&t.app, &bob, "free", "tide".into()).await.unwrap_err().status, 404);
 }
 
@@ -626,7 +628,7 @@ async fn a_page_that_ends_its_room_fails_alone() {
     let ann = t.host(ANN);
     t.app.work = scan::Work::with(Rooms::Ends);
     assert_eq!(pages::page(&t.app, &ann, "a", 0, 100).await.unwrap_err().status, 422);
-    assert_eq!(pages::words(&t.app, &ann, "a", 0, 0).await.unwrap_err().status, 422);
+    assert_eq!(pages::words(&t.app, &ann, "a", 0).await.unwrap_err().status, 422);
     assert_eq!(scan::cover(&t.app.work, &ann, "a").await.unwrap(), Cover::None);
     assert_eq!(
         pages::search(&t.app, &ann, "a", "tide".into()).await.unwrap(),

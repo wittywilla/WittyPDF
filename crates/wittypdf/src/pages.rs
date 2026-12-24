@@ -17,7 +17,7 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use witty_pdf::draw::{Job, Said};
-use witty_pdf::{Buffered, Document, Hit, Index, Size};
+use witty_pdf::{Buffered, Document, Hit, Index, Size, Word};
 
 /// How wide a page's picture may be asked for, in pixels.
 const WIDTHS: RangeInclusive<u32> = 64..=3000;
@@ -27,8 +27,9 @@ const WIDTH: u32 = 1600;
 const MOST_PAGE: usize = 16 << 20;
 /// The most matches of a search, as the host takes them.
 const MOST_HITS: usize = 200;
-/// Words of a page in one answer; the rest is asked for from there on.
-const MOST_WORDS: usize = 2000;
+/// The most words of a page, and the most letters of one, as the host takes them.
+const MOST_WORDS: usize = 20_000;
+const LONGEST_WORD: usize = 1000;
 /// The most text of one book that is kept for its next search, in bytes.
 const MOST_TEXT: usize = 16 << 20;
 /// How long a book is read before others have a turn.
@@ -168,26 +169,62 @@ fn said(d: &Document<'_>, known: &Known, n: usize, room: &mut Room) -> Result<Sa
     Said::read(&known.ask(d, n, Job::Words, room)?).map_err(refused)
 }
 
-/// GET /reader/{item}/pages/{n}/words: a page's words from the one at `from` on, each with where it is in the page's points.
-pub async fn words<H: Hosting>(app: &App, host: &H, item: &str, n: usize, from: usize) -> Result<Value, Fail> {
+/// What comes after each word, as the reader bridge says it: nothing (the next begins at once), a new line, or a new
+/// paragraph. `None` is a blank, which needs no saying.
+fn afters(text: &str, words: &[Word]) -> Vec<Option<&'static str>> {
+    // Where each word begins and ends in the page's text, one after the other.
+    let mut at = 0;
+    let places: Vec<Option<(usize, usize)>> = words
+        .iter()
+        .map(|w| {
+            let from = at + text.get(at..)?.find(&w.text)?;
+            at = from + w.text.len();
+            Some((from, at))
+        })
+        .collect();
+    (0..words.len())
+        .map(|n| {
+            let (now, next) = (&words[n], words.get(n + 1)?);
+            let ((_, end), (from, _)) = (places[n]?, places[n + 1]?);
+            let between = text.get(end..from)?;
+            if between.is_empty() {
+                return Some("nothing");
+            }
+            if !between.contains('\n') {
+                return None;
+            }
+            // More than a line's room below, or back up to the head of another column, is another paragraph.
+            let down = next.y - now.y;
+            Some(if down > now.height.max(next.height) * 1.8 || down < -now.height { "paragraph" } else { "line" })
+        })
+        .collect()
+}
+
+/// GET /reader/{item}/pages/{n}/words: a page's words in the order they are read, each with its box in the page's points,
+/// for selecting, highlighting and reading aloud. A page that is only a picture has none.
+pub async fn words<H: Hosting>(app: &App, host: &H, item: &str, n: usize) -> Result<Value, Fail> {
     let book = open(app, host, item).await?;
     book.read(app, move |d, known, room| {
-        let (width, height) = d.size(n).map_err(refused)?;
-        let all = said(d, known, n, room)?.words;
+        d.size(n).map_err(refused)?;
+        let all = said(d, known, n, room)?;
         // A hundredth of a point is finer than any screen.
         let short = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
         let some: Vec<Value> = all
+            .words
             .iter()
-            .skip(from)
+            .zip(afters(&all.text, &all.words))
+            .filter(|(w, _)| !w.text.is_empty())
             .take(MOST_WORDS)
-            .map(|w| json!({ "text": w.text, "x": short(w.x), "y": short(w.y), "width": short(w.width), "height": short(w.height) }))
+            .map(|(w, after)| {
+                let text: String = w.text.chars().take(LONGEST_WORD).collect();
+                let mut out = json!({ "text": text, "box": [short(w.x), short(w.y), short(w.width), short(w.height)] });
+                if let Some(after) = after {
+                    out["after"] = json!(after);
+                }
+                out
+            })
             .collect();
-        let mut out = json!({ "width": width, "height": height, "words": some });
-        let next = from.saturating_add(MOST_WORDS);
-        if next < all.len() {
-            out["next"] = json!(next);
-        }
-        Ok(out)
+        Ok(json!({ "words": some }))
     })
     .await
 }
