@@ -345,7 +345,7 @@ fn manifest_matches_the_program() {
         .map(|e| e.as_str().or_else(|| e["type"].as_str()).unwrap().to_owned())
         .collect();
     use witty::events as ev;
-    assert_eq!(events, [ev::USER_DELETED, ev::LIBRARY_ITEM_ADDED, ev::LIBRARY_ITEM_CHANGED, ev::LIBRARY_ITEM_REMOVED]);
+    assert_eq!(events, [ev::USER_DELETED, ev::LIBRARY_ITEM_ADDED, ev::LIBRARY_ITEM_CHANGED, ev::LIBRARY_ITEM_REMOVED, ev::LIBRARY_SCAN_FINISHED]);
     assert_eq!(m["extends"]["scan"]["extensions"], json!([witty_pdf::formats::EXTENSION]));
     assert_eq!(m["routes"], "api.json");
     assert_eq!(m["settings"], "settings.json");

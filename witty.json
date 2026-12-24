@@ -133,6 +133,10 @@
       },
       {
         "type": "library.item.removed"
+      },
+      {
+        "type": "library.scan.finished",
+        "wake": true
       }
     ]
   },

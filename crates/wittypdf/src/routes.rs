@@ -71,7 +71,9 @@ pub struct App {
 impl App {
     /// An app over the module's data folder.
     pub fn new(state: State) -> Self {
-        Self { state, work: Work::default(), shelves: Shelves::default(), last: pages::Last::default() }
+        let mut work = Work::default();
+        work.noted = crate::noted::Noted::new(witty::data());
+        Self { state, work, shelves: Shelves::default(), last: pages::Last::default() }
     }
 }
 

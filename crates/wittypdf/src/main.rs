@@ -25,6 +25,7 @@
 mod define;
 mod host;
 mod model;
+mod noted;
 mod notes;
 mod pages;
 mod room;
@@ -37,6 +38,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod this;
+mod whole;
 
 // The shelf's pages name them as the other readers do.
 pub(crate) use witty_pdf::shelf;
@@ -49,6 +51,7 @@ use sources::Viewer;
 use std::sync::Arc;
 use witty::{
     Cx, Module, Problem, events,
+    host::ListItemsParams,
     module::{BackupPrepared, Describe, Described, Event, Identified, Identify, Uninstall},
 };
 
@@ -61,13 +64,52 @@ async fn forget(app: Arc<App>, event: Event) -> Result<(), Problem> {
 async fn item_changed(app: Arc<App>, cx: Cx, event: Event) -> Result<(), Problem> {
     app.last.clear();
     app.shelves.clear();
-    match scan::on_item(&app.work, &routes::host(&cx), &event.data).await {
-        Ok(scan::Cover::Refused) => tracing::debug!(cat = "library", "the server doesn't let the module set a book's picture"),
+    let host = routes::host(&cx);
+    let done = if event.r#type == events::LIBRARY_ITEM_ADDED {
+        scan::on_added(&app.work, &host, &event.data).await
+    } else {
+        scan::on_item(&app.work, &host, &event.data).await
+    };
+    match done {
         Ok(_) => {}
-        // A PDF that can't be read has no cover; the reader says why when someone opens it.
+        // A book that went in the meantime has no cover to give.
         Err(f) if f.status < 500 => tracing::debug!(cat = "library", code = f.code, "no cover for a PDF"),
         Err(f) => return Err(f.into()),
     }
+    Ok(())
+}
+
+/// One walk of a library at a time.
+static WALK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// A scan finished: each PDF of that library with no cover is offered one, so that none waits for its file to change.
+/// The work goes on after the event is answered; what a stop leaves over is done after the next scan.
+async fn scanned(app: Arc<App>, cx: Cx, event: Event) -> Result<(), Problem> {
+    let Some(library) = event.data.get("library").and_then(Value::as_str).map(str::to_owned) else { return Ok(()) };
+    let (client, host) = (cx.host_as_module().clone(), routes::host(&cx));
+    tokio::spawn(async move {
+        let Ok(_one) = WALK.acquire().await else { return };
+        let mut ask = ListItemsParams { library: Some(library), limit: Some(200), ..Default::default() };
+        loop {
+            let Ok(page) = client.list_items(&ask).await else { return };
+            for item in page.items {
+                if item.pictures.as_ref().is_some_and(|p| p.poster.is_some()) {
+                    continue;
+                }
+                match scan::cover(&app.work, &host, &item.id).await {
+                    // A server that refuses one refuses them all.
+                    Ok(scan::Cover::Refused) => return,
+                    Ok(scan::Cover::Set) => app.shelves.clear(),
+                    Ok(_) => {}
+                    Err(f) => tracing::debug!(cat = "library", code = f.code, "no cover for a PDF"),
+                }
+            }
+            match page.next {
+                Some(next) if ask.cursor.as_ref() != Some(&next) => ask.cursor = Some(next),
+                _ => return,
+            }
+        }
+    });
     Ok(())
 }
 
@@ -143,7 +185,7 @@ fn main() -> std::process::ExitCode {
 async fn module() -> std::process::ExitCode {
     let app = Arc::new(App::new(state::State::new(witty::data())));
     // Each handler holds the app, and hands a copy to every call.
-    let [a, b, c, d, e, f, g, h, i] = std::array::from_fn::<Arc<App>, 9, _>(|_| app.clone());
+    let [a, b, c, d, e, f, g, h, i, j] = std::array::from_fn::<Arc<App>, 10, _>(|_| app.clone());
     share(sources::register(Module::new(), &app), &app)
         .routes(routes::router(app.clone()))
         .identify(|_, r: Identify| async move { Ok::<Identified, Problem>(scan::identify(&r)) })
@@ -154,6 +196,7 @@ async fn module() -> std::process::ExitCode {
         .event(events::USER_DELETED, move |_, ev| forget(b.clone(), ev))
         .event(events::LIBRARY_ITEM_ADDED, move |cx, ev| item_changed(c.clone(), cx, ev))
         .event(events::LIBRARY_ITEM_CHANGED, move |cx, ev| item_changed(d.clone(), cx, ev))
+        .event(events::LIBRARY_SCAN_FINISHED, move |cx, ev| scanned(j.clone(), cx, ev))
         .event(events::LIBRARY_ITEM_REMOVED, move |_, ev: Event| {
             item_removed(&e, &ev);
             async { Ok(()) }

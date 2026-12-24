@@ -7,6 +7,9 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 ### What's new
 
+- **The whole first page is the cover**, whatever its shape: portrait, landscape or square. It takes the place of a picture lying beside the file when a PDF is first added.
+- **Covers come after a later scan too:** each book left without one is offered one when a scan of its library finishes.
+- **A cover that can't be made is said in the server's log**, once for each file, with the reason.
 - **With no books library the shelf says so**, and an administrator has a button to add one.
 - **Made for WittyMediaServer 0.10.** Module API 7. The reader is a view of the module (`views.read`), and a small Rust program keeps each person's notes, highlights, handwriting, display choices and word lookups. The host serves the PDF itself.
 

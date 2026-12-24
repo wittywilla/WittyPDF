@@ -12,6 +12,7 @@ publish.workspace = true
 bytes = "1"
 cap = "0.1"
 http-body-util = "0.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 witty-pdf = { path = "../witty-pdf", features = ["store"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

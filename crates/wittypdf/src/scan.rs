@@ -45,6 +45,8 @@ const WAIT: std::time::Duration = std::time::Duration::from_secs(25);
 /// Each piece ends in time by itself: reading has [`witty_pdf::limits::MAX_WORK`] and [`witty_pdf::limits::MAX_TIME`], and
 /// drawing is done in a [`Room`], which is ended.
 pub struct Work {
+    /// What has been said of PDFs with no cover.
+    pub noted: crate::noted::Noted,
     turn: Semaphore,
     rooms: Rooms,
 }
@@ -58,7 +60,7 @@ impl Default for Work {
 impl Work {
     /// Work whose pages are drawn in these rooms.
     pub fn with(rooms: Rooms) -> Self {
-        Self { turn: Semaphore::new(1), rooms }
+        Self { noted: Default::default(), turn: Semaphore::new(1), rooms }
     }
 
     /// Does it when it is its turn, with a room to draw in.
@@ -121,10 +123,20 @@ pub enum Cover {
 
 /// Draws a PDF's first page and makes it the item's poster.
 pub async fn cover<H: Hosting>(work: &Work, host: &H, id: &str) -> Result<Cover, Fail> {
+    offer(work, host, id, false).await
+}
+
+/// [`cover`] for a book that is new to the library: a picture lying beside its file is replaced by the whole first
+/// page, since nobody has chosen a picture for it yet.
+async fn offer<H: Hosting>(work: &Work, host: &H, id: &str, new: bool) -> Result<Cover, Fail> {
     let it = host.item(id).await?;
     let Some(file) = pdf_file(&it).filter(|_| it.kind == BOOK_KIND) else { return Ok(Cover::NotMine) };
-    if it.has_poster {
+    if it.has_poster && !new {
         return Ok(Cover::HasPoster);
+    }
+    let (name, size) = (file.name.clone(), file.size);
+    if work.noted.hopeless(&it.id, size) {
+        return Ok(Cover::None);
     }
     let source = Buffered::new(HostSource::new(host.clone(), FileId { item: it.id.clone(), index: file.index, scan: None }, file.size));
     let drawn = work
@@ -133,11 +145,22 @@ pub async fn cover<H: Hosting>(work: &Work, host: &H, id: &str) -> Result<Cover,
             room.ask(Job::Cover(MOST_COVER), page)
         })
         .await?;
-    let Ok(jpeg) = drawn else { return Ok(Cover::None) };
-    Ok(match host.put_poster(id, "image/jpeg", jpeg).await? {
+    let jpeg = match drawn {
+        Ok(j) => j,
+        Err(f) => {
+            // Only a file that is wrong in itself stays wrong.
+            work.noted.warn(&it.id, &name, size, &f.message, f.status == 422 || f.status == 413);
+            return Ok(Cover::None);
+        }
+    };
+    let (kind, picture) = work.run(move || crate::whole::on_a_card(jpeg)).await?;
+    Ok(match host.put_poster(id, kind, picture).await? {
         Put::Done => Cover::Set,
         Put::Kept => Cover::Kept,
-        Put::Refused => Cover::Refused,
+        Put::Refused => {
+            work.noted.warn(&it.id, &name, size, "the server refused the picture", false);
+            Cover::Refused
+        }
     })
 }
 
@@ -148,4 +171,13 @@ pub async fn on_item<H: Hosting>(work: &Work, host: &H, data: &Value) -> Result<
         return Ok(Cover::NotMine);
     }
     cover(work, host, id).await
+}
+
+/// [`on_item`] for an item that was added.
+pub async fn on_added<H: Hosting>(work: &Work, host: &H, data: &Value) -> Result<Cover, Fail> {
+    let Some(id) = data.get("item").and_then(Value::as_str).filter(|i| !i.is_empty()) else { return Ok(Cover::NotMine) };
+    if data.get("kind").and_then(Value::as_str).is_some_and(|k| k != BOOK_KIND) {
+        return Ok(Cover::NotMine);
+    }
+    offer(work, host, id, true).await
 }
