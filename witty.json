@@ -56,6 +56,19 @@
       "why": "Reads a PDF's file: its title and author when a scan looks at it, its first page for the cover, and which copy of a book it is when notes are saved to a file."
     },
     {
+      "capability": "programs",
+      "why": "Starts its own program to draw a PDF's pages apart from the rest of the module, so a damaged one can't bring it down.",
+      "programs": [
+        "main"
+      ],
+      "programLimits": {
+        "main": {
+          "memory": "256MB",
+          "cpu": 1
+        }
+      }
+    },
+    {
       "capability": "network",
       "hosts": [
         "api.dictionaryapi.dev"
