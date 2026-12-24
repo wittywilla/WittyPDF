@@ -75,7 +75,7 @@ impl Fail {
 
     /// The server or the database failed. What it was is logged, not told.
     pub fn failed(what: impl std::fmt::Display) -> Self {
-        tracing::warn!(err = %what, "a call failed");
+        tracing::warn!("something asked of WittyPDF failed: {what}");
         Self::new(500, "PDF500", "WittyPDF couldn't do that just now")
     }
 
