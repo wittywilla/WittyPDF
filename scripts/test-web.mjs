@@ -99,8 +99,8 @@ test('the reader\'s choices of settings.json are the ones the reader reads and w
   const props = settings.properties
   assert.deepEqual(Object.keys(props).sort(), ['dictionary', 'pageColour', 'twoPages', 'zoom'])
   for (const [k, p] of Object.entries(props)) assert.equal(p['x-witty-scope'], k === 'dictionary' ? undefined : 'person', k)
-  assert.deepEqual(props.zoom.enum, ['width', 'page'])
-  assert.deepEqual(props.pageColour.enum, ['normal', 'sepia', 'dark'])
+  assert.deepEqual(props.zoom.oneOf.map((c) => c.const), ['width', 'page'])
+  assert.deepEqual(props.pageColour.oneOf.map((c) => c.const), ['normal', 'sepia', 'dark'])
   assert.deepEqual([props.zoom.default, props.twoPages.default, props.pageColour.default], ['width', false, 'normal'])
   const prefs = text('web/app/prefs.ts')
   assert.ok(prefs.includes("['width', 'page']") && prefs.includes("['normal', 'sepia', 'dark']"), 'prefs.ts reads the same values')
@@ -183,4 +183,12 @@ test('the permissions say why, and ask for no more than the routes use', () => {
   assert.deepEqual(caps, ['data', 'features.provide', 'features.use', 'history.read', 'history.write', 'library.read', 'library.write', 'media.read', 'network'])
   for (const p of manifest.permissions) assert.ok(p.why.length > 20, p.capability)
   assert.deepEqual(manifest.permissions.at(-1).hosts, ['api.dictionaryapi.dev'])
+})
+
+test('every setting reads as plain words and every choice has a name', () => {
+  for (const [key, p] of Object.entries(json('settings.json').properties)) {
+    assert.equal(p.enum, undefined, `${key}: choices are oneOf, each with a title`)
+    for (const c of p.oneOf ?? []) assert.ok(c.title?.trim(), `${key}: ${c.const} has a title`)
+    assert.doesNotMatch(p.description ?? '', /choices:|\(Group|Key[A-Z]/, key)
+  }
 })
