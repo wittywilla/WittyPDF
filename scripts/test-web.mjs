@@ -58,11 +58,10 @@ test('witty.json declares the view the build makes, and the page holds nothing a
   }
 })
 
-test('the module reads pdf, and the host serves the file: it takes no book apart', () => {
-  assert.deepEqual(manifest.extends.readers, [{ formats: ['pdf'], view: 'read' }])
-  assert.ok(!('book' in manifest.extends.readers[0]), 'book: true is for modules that take books apart (api.json would need readerInfo and the others)')
-  const ops = Object.values(api.paths).flatMap((p) => Object.values(p).map((o) => o.operationId))
-  for (const host of ['readerInfo', 'readerPage', 'readerChapter', 'readerSearch']) assert.ok(!ops.includes(host), host)
+test('the module reads pdf, and takes the book apart for the host: the four routes are the host\'s', () => {
+  assert.deepEqual(manifest.extends.readers, [{ formats: ['pdf'], view: 'read', book: true }])
+  const ops = new Map(Object.values(api.paths).flatMap((p) => Object.values(p).map((o) => [o.operationId, o])))
+  for (const host of ['readerInfo', 'readerPage', 'readerChapter', 'readerSearch']) assert.equal(ops.get(host)?.['x-witty-auth'], 'host', host)
   assert.deepEqual(manifest.extends.scan.extensions, ['.pdf'], 'the program reads titles, authors and covers')
 })
 

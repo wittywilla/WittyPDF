@@ -283,7 +283,7 @@ fn highlight(page: i64, y: f64) -> Value {
 }
 
 /// Every route api.json documents is one the program answers, with the same operation id, and the
-/// reverse; each is for a signed-in person.
+/// reverse; the four that take a book apart are the host's, each other is for a signed-in person.
 #[test]
 fn integration_routes() {
     let api: Value = serde_json::from_str(include_str!("../../../api.json")).unwrap();
@@ -291,7 +291,9 @@ fn integration_routes() {
     for (path, item) in api["paths"].as_object().unwrap() {
         for (method, op) in item.as_object().unwrap() {
             documented.push((method.to_uppercase(), path.clone(), op["operationId"].as_str().unwrap().to_owned()));
-            assert_eq!(op["x-witty-auth"], "user", "{method} {path}");
+            let id = op["operationId"].as_str().unwrap();
+            let hosts = ["readerInfo", "readerPage", "readerChapter", "readerSearch"].contains(&id);
+            assert_eq!(op["x-witty-auth"], if hosts { "host" } else { "user" }, "{method} {path}");
         }
     }
     let mut answered: Vec<_> = ROUTES.iter().map(|(m, p, o)| ((*m).to_owned(), (*p).to_owned(), (*o).to_owned())).collect();
@@ -351,8 +353,8 @@ fn manifest_matches_the_program() {
     assert_eq!(p["run"], "on-demand");
     assert_eq!(p["idleStop"], "2m");
     assert!(p["limits"]["memory"].as_str().is_some());
-    // pdf is the one format, and the host serves the file: nothing takes the book apart here.
-    assert_eq!(m["extends"]["readers"], json!([{ "formats": ["pdf"], "view": "read" }]));
+    // pdf is the one format, and the host asks the module for its pages, words and search.
+    assert_eq!(m["extends"]["readers"], json!([{ "formats": ["pdf"], "view": "read", "book": true }]));
     assert!(m["views"]["read"]["root"] == "web/dist/read" && m["views"]["read"]["fallback"] == false);
 }
 
@@ -765,7 +767,7 @@ async fn a_file_that_cannot_be_drawn_has_no_cover() {
     assert_eq!(scan::cover(&t.app.work, &host, BOOK).await.unwrap(), Cover::None);
     assert!(t.server.posters.lock().unwrap().is_empty());
     assert_eq!(scan::on_item(&t.app.work, &host, &json!({ "item": BOOK, "kind": "movie" })).await.unwrap(), Cover::NotMine);
-    let r = serde_json::from_value(json!({ "item": BOOK, "library": "1", "path": "10.pdf" })).unwrap();
+    let r = serde_json::from_value(json!({ "item": BOOK, "library": "1", "kind": "book", "path": "10.pdf" })).unwrap();
     assert!(scan::describe(&t.app.work, &host, &r).await.unwrap().title.is_none());
 }
 
