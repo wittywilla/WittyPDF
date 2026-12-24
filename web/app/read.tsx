@@ -10,6 +10,7 @@ import { Failed, type Words } from '../failed'
 import { keepPlace } from '../place'
 import { readerHost } from '../witty-reader.js'
 import PdfReader, { type Problem } from './PdfReader'
+import { loadLibrary } from './library'
 import { listen } from './remote'
 import '@wittywilla/wittyink/kit.css'
 import './view.css'
@@ -62,6 +63,7 @@ async function open() {
     const base = await keepPlace((op, args) => call(op, args), String(witty.params?.item ?? ''), await readerHost(witty))
     const host = Object.assign(await adaptHost(witty as never, base as never), { device: witty.hello?.device })
     if (base.failure) return fail(base.failure)
+    await loadLibrary(import.meta.url)
     document.title = host.book.title
     // A key of its own each time, so trying again opens the document again.
     root.render(<HostContext.Provider value={host}><PdfReader key={Date.now()} fail={fail} /></HostContext.Provider>)

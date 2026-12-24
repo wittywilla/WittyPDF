@@ -31,7 +31,6 @@
 .pdf-strip { position: absolute; inset-inline-start: 0; top: 0; bottom: 0; z-index: 3; width: 8.5rem; display: flex; flex-direction: column; gap: var(--sp-2); overflow: auto; padding: calc(var(--target) + var(--sp-6)) var(--sp-2) 7rem; background: var(--surface-raised); border-inline-end: 1px solid var(--border); }
 .pdf2.has-strip > .pdf-scroll { inset: 0 0 0 8.5rem; }
 [dir="rtl"] .pdf2.has-strip > .pdf-scroll { inset: 0 8.5rem 0 0; }
-.pdf-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: var(--sp-2); }
 .pdf-thumb { display: grid; justify-items: center; align-content: start; gap: var(--sp-1); min-height: var(--target); padding: var(--sp-2); border: 0; border-radius: var(--radius); background: none; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; transition: background var(--fast); }
 .pdf-thumb:hover { background: var(--hover); color: var(--text); }
 .pdf-thumb:active { background: var(--pressed); }
@@ -49,8 +48,6 @@
 .pdf-return svg { width: var(--icon); height: var(--icon); }
 
 /* The table of contents. A row steps in by its depth (--depth), at most so far that its words still have room. */
-.pdf-tabs { display: flex; margin-bottom: var(--sp-2); }
-.pdf-tabs button { flex: 1; }
 .pdf-outline { display: grid; gap: var(--sp-1); }
 .pdf-ol-row { display: flex; align-items: flex-start; padding-inline-start: min(calc(var(--depth, 0) * var(--sp-4)), 30%); }
 .pdf-ol-row .rd-list-item { flex: 1; min-width: 0; }
