@@ -318,12 +318,17 @@ fn manifest_matches_the_program() {
         "library.read",
         "library.write",
         "media.read",
+        "programs",
         "network",
     ];
     assert_eq!(caps, wanted);
     let of = |cap: &str| m["permissions"].as_array().unwrap().iter().find(|p| p["capability"] == cap).unwrap().clone();
     for cap in ["history.read", "history.write", "network"] {
         assert_eq!(of(cap)["optional"], true, "{cap}: without it the reader still works");
+    }
+    // The box lets a module start a process only when it asks: without this no page is drawn.
+    if include_str!("room.rs").contains("Command::new") {
+        assert_eq!(of("programs")["programs"], json!(["main"]));
     }
     assert_eq!(of("features.use")["features"], json!(["reader.ink"]));
     assert_eq!(of("features.provide")["features"], json!(["notes.pdf"]));

@@ -57,7 +57,7 @@
     },
     {
       "capability": "programs",
-      "why": "Starts its own program to draw a PDF's pages apart from the rest of the module, so a damaged one can't bring it down.",
+      "why": "Draws pages in a second process of its own, so a broken PDF can't harm the rest.",
       "programs": [
         "main"
       ],
