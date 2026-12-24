@@ -123,15 +123,9 @@ pub enum Cover {
 
 /// Draws a PDF's first page and makes it the item's poster.
 pub async fn cover<H: Hosting>(work: &Work, host: &H, id: &str) -> Result<Cover, Fail> {
-    offer(work, host, id, false).await
-}
-
-/// [`cover`] for a book that is new to the library: a picture lying beside its file is replaced by the whole first
-/// page, since nobody has chosen a picture for it yet.
-async fn offer<H: Hosting>(work: &Work, host: &H, id: &str, new: bool) -> Result<Cover, Fail> {
     let it = host.item(id).await?;
     let Some(file) = pdf_file(&it).filter(|_| it.kind == BOOK_KIND) else { return Ok(Cover::NotMine) };
-    if it.has_poster && !new {
+    if it.has_poster {
         return Ok(Cover::HasPoster);
     }
     let (name, size) = (file.name.clone(), file.size);
@@ -141,8 +135,11 @@ async fn offer<H: Hosting>(work: &Work, host: &H, id: &str, new: bool) -> Result
     let source = Buffered::new(HostSource::new(host.clone(), FileId { item: it.id.clone(), index: file.index, scan: None }, file.size));
     let drawn = work
         .draw(move |room| {
-            let page = Document::open(&source).and_then(|d| d.excerpt(0, true)).map_err(refused)?;
-            room.ask(Job::Cover(MOST_COVER), page)
+            let book = Document::open(&source).map_err(refused)?;
+            crate::whole::first_drawn(|n| {
+                let page = book.excerpt(n, true).map_err(refused)?;
+                room.ask(Job::Cover(MOST_COVER), page)
+            })
         })
         .await?;
     let jpeg = match drawn {
@@ -171,13 +168,4 @@ pub async fn on_item<H: Hosting>(work: &Work, host: &H, data: &Value) -> Result<
         return Ok(Cover::NotMine);
     }
     cover(work, host, id).await
-}
-
-/// [`on_item`] for an item that was added.
-pub async fn on_added<H: Hosting>(work: &Work, host: &H, data: &Value) -> Result<Cover, Fail> {
-    let Some(id) = data.get("item").and_then(Value::as_str).filter(|i| !i.is_empty()) else { return Ok(Cover::NotMine) };
-    if data.get("kind").and_then(Value::as_str).is_some_and(|k| k != BOOK_KIND) {
-        return Ok(Cover::NotMine);
-    }
-    offer(work, host, id, true).await
 }

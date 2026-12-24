@@ -7,7 +7,9 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 ### What's new
 
-- **The whole first page is the cover**, whatever its shape: portrait, landscape or square. It takes the place of a picture lying beside the file when a PDF is first added.
+- A plain first page gives way to the first of the next few with a drawing.
+- PDFs already in the library get their covers when the module is updated.
+- **The whole first page is the cover**, whatever its shape: portrait, landscape or square. A picture lying beside the file stays the cover.
 - **Covers come after a later scan too:** each book left without one is offered one when a scan of its library finishes.
 - **A cover that can't be made is said in the server's log**, once for each file, with the reason.
 - **With no books library the shelf says so**, and an administrator has a button to add one.
