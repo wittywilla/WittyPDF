@@ -180,9 +180,10 @@ test('the version is one: witty.json, package.json and Cargo.toml', () => {
 
 test('the permissions say why, and ask for no more than the routes use', () => {
   const caps = manifest.permissions.map((p) => p.capability)
-  assert.deepEqual(caps, ['data', 'features.provide', 'features.use', 'history.read', 'history.write', 'library.read', 'library.write', 'media.read', 'network'])
+  assert.deepEqual(caps, ['data', 'features.provide', 'features.use', 'history.read', 'history.write', 'library.read', 'library.write', 'media.read', 'programs', 'network'])
   for (const p of manifest.permissions) assert.ok(p.why.length > 20, p.capability)
   assert.deepEqual(manifest.permissions.at(-1).hosts, ['api.dictionaryapi.dev'])
+  assert.deepEqual(manifest.permissions.at(-2).programs, ['main'], 'no program but its own')
 })
 
 test('every setting reads as plain words and every choice has a name', () => {
