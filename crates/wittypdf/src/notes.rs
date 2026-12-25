@@ -71,7 +71,7 @@ pub async fn update<H: Hosting>(app: &App, host: &H, user: &str, item: &str, id:
     }
     let patch: Patch = serde_json::from_slice(body).map_err(|_| Fail::bad("that isn't a note"))?;
     if patch.color.as_deref().is_some_and(|c| !colour_ok(c)) {
-        return Err(Fail::bad("unknown colour"));
+        return Err(Fail::bad("unknown color"));
     }
     host.visible(item).await?;
     app.state.db()?.update(user, item, id, patch.color.as_deref(), patch.note.map(|n| clip(&n, MOST_WORDS)).as_deref())?;

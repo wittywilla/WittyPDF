@@ -705,7 +705,7 @@
           "component": "Text",
           "props": {
             "role": "body",
-            "text": "WittyPDF reads the PDFs in your libraries. After you add some to a books library's folders, scan it here to see them, with their titles, authors and first pages as covers. How a page fits, two pages across, page colours and the dictionary are in the reader's settings."
+            "text": "WittyPDF reads the PDFs in your libraries. After you add some to a books library's folders, scan it here to see them, with their titles, authors and first pages as covers. How a page fits, two pages across, page colors and the dictionary are in the reader's settings."
           }
         },
         {

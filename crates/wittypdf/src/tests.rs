@@ -526,7 +526,7 @@ async fn sizes_and_limits() {
         (json!({ "kind": "bookmark", "pos": -0.5 }), "before the start"),
         (json!({ "kind": "bookmark", "pos": "top" }), "a place in words"),
         (json!({ "kind": "bookmark", "quote": 5 }), "a quote that isn't text"),
-        (json!({ "kind": "highlight", "color": "red;" }), "a colour that isn't one"),
+        (json!({ "kind": "highlight", "color": "red;" }), "a color that isn't one"),
         (json!({ "kind": "ink", "data": "{" }), "a stroke that isn't one"),
     ] {
         assert_eq!(t.add(ANN, BOOK, v).await.0, 400, "{why}");

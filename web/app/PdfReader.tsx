@@ -1080,9 +1080,9 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
                   <button className={p.spread ? 'active' : ''} onClick={() => { keep.current = where(); setPrefs({ spread: true }) }}>Two pages</button>
                 </div>
               </Field>
-              <Field label="Page colour">
+              <Field label="Page color">
                 <div className="seg">{([['normal', 'As printed'], ['sepia', 'Sepia'], ['dark', 'Dark']] as const).map(([v, l]) => <button key={v} className={p.theme === v ? 'active' : ''} onClick={() => setPrefs({ theme: v })}>{l}</button>)}</div>
-                <p className="muted small">Dark shows light text on dark pages; pictures change colour too.</p>
+                <p className="muted small">Dark shows light text on dark pages; pictures change color too.</p>
               </Field>
               <p className="muted small">{host.device === 'tv' ? 'Left and right turn pages; up and down move, from link to link where there are any. OK shows the controls. Back closes the document.' : 'Ctrl + scroll, or + and −, zoom. Arrow keys and Page Up / Down turn pages.'}</p>
             </div>

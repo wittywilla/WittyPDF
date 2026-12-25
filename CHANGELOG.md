@@ -8,7 +8,7 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 ### What's new
 
 - **Selecting, highlighting and searching mark the words themselves.** The invisible text lay smaller than the printed text, so marks landed beside it; now they cover it, on turned pages too, and a search marks only what was found.
-- **The reader follows the look**: no colours of its own flash before the app's arrive, and buttons have the look's corner.
+- **The reader follows the look**: no colors of its own flash before the app's arrive, and buttons have the look's corner.
 - Pages can be drawn on the server again, for covers and for apps: the module asks to start its own drawing program. The update asks an administrator to allow it.
 - A PDF that never finishes opening says so, with a way back, instead of waiting for ever.
 - **Settings read as plain words:** every choice has a name, and explanations are full sentences.
@@ -38,7 +38,7 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 - Your place is kept by the module too, so the shelf shows it wherever it runs.
 - Notes and places are refused for a book you may not open, on every route, not only when they are added.
-- The three display choices (zoom, two pages, page colour) live in one place, the person's settings; the settings page and the reader agree. A zoom in percent is kept per document by the module.
+- The three display choices (zoom, two pages, page color) live in one place, the person's settings; the settings page and the reader agree. A zoom in percent is kept per document by the module.
 - Search stays in the reader. Read aloud shows only when the device has a voice.
 - Long words of a note are cut to the limits of the file of notes (a quote 4,000 characters, a note 10,000) instead of refused.
 - Notes are exported through the app's save, not a download link.
@@ -48,7 +48,7 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 - A protected PDF is refused before anything of it is read, also one that other programs open without asking for its password.
 - A damaged PDF is mended within a set amount of work and time, or given up. Pages for covers and apps are drawn by a second run of the program that holds one page and nothing else, and is ended when that page takes too long; other pages and books go on.
 - The shelf and the reader go by the newer of the place kept here and the place the app keeps, so reading on in another app isn't lost.
-- The reader takes all its colours, sizes and spaces from the app's own, with touch targets of 44 pixels, less motion when asked, right-to-left languages and text at 200%.
+- The reader takes all its colors, sizes and spaces from the app's own, with touch targets of 44 pixels, less motion when asked, right-to-left languages and text at 200%.
 
 ## 0.5.0
 
