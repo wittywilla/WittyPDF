@@ -11,7 +11,7 @@ The Rust version (0.10, module API 7) is in the making on the `testing` branch. 
 | `crates/wittypdf` | The module: a thin layer over that library |
 | [docs/RUST-PORT.md](docs/RUST-PORT.md) | How it is put together, and its limits |
 
-## Licence
+## License
 
 GNU Affero General Public License v3.0 (or later): see [LICENSE](LICENSE) and [NOTICE](NOTICE). If you redistribute it or build on it, please keep the NOTICE attribution.
 

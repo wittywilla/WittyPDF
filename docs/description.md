@@ -3,7 +3,7 @@
 A PDF reader for papers, textbooks and scans.
 
 - A shelf of your PDFs with covers: what you're reading, the next of a series, authors and genres.
-- Pages drawn from the file as you scroll, with selectable text, zoom, one or two pages across, and page colours.
+- Pages drawn from the file as you scroll, with selectable text, zoom, one or two pages across, and page colors.
 - The outline, page thumbnails, going to a page, and search.
 - Opens on older TVs too, with the older build the PDF library ships.
 - Highlights with notes, bookmarks, and handwriting with pen pressure, kept for you alone and for each book.

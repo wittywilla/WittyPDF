@@ -656,7 +656,7 @@
       "put": {
         "operationId": "updateAnnotation",
         "summary": "Changes one of the person's annotations.",
-        "description": "The colour and what was written, whichever the body has. Nothing else of it changes.",
+        "description": "The color and what was written, whichever the body has. Nothing else of it changes.",
         "x-witty-auth": "user",
         "parameters": [
           {
@@ -704,7 +704,7 @@
             }
           },
           "400": {
-            "description": "The body can't be read, or the colour isn't one.",
+            "description": "The body can't be read, or the color isn't one.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -830,7 +830,7 @@
       "get": {
         "operationId": "getReaderSettings",
         "summary": "The person's reading choices.",
-        "description": "Zoom, two pages and page colour are the ones the settings page has, as the app keeps them (with their defaults); the rest are the reader's own (what the pen is, what the highlight colours mean, a zoom for one book), kept here, at most 16 KB written out.",
+        "description": "Zoom, two pages and page color are the ones the settings page has, as the app keeps them (with their defaults); the rest are the reader's own (what the pen is, what the highlight colors mean, a zoom for one book), kept here, at most 16 KB written out.",
         "x-witty-auth": "user",
         "responses": {
           "200": {
@@ -1023,7 +1023,7 @@
       "get": {
         "operationId": "exportNotes",
         "summary": "The person's notes as Markdown.",
-        "description": "Highlights by page with what their colour means and what was written on them, bookmarks, and how many strokes of handwriting there are.",
+        "description": "Highlights by page with what their color means and what was written on them, bookmarks, and how many strokes of handwriting there are.",
         "x-witty-auth": "user",
         "parameters": [
           {
@@ -2219,7 +2219,7 @@
           },
           "colour": {
             "type": "string",
-            "description": "A colour's name, or `#rrggbb`."
+            "description": "A color's name, or `#rrggbb`."
           },
           "text": {
             "type": "string",

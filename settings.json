@@ -32,8 +32,8 @@
     },
     "pageColour": {
       "type": "string",
-      "title": "Page colour",
-      "description": "As printed keeps the white page. Sepia is warm and soft. Dark shows light text on dark pages, and changes the colours of pictures too. Changing this while reading changes it here too.",
+      "title": "Page color",
+      "description": "As printed keeps the white page. Sepia is warm and soft. Dark shows light text on dark pages, and changes the colors of pictures too. Changing this while reading changes it here too.",
       "default": "normal",
       "x-witty-scope": "person",
       "x-witty-group": "View",

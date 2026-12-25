@@ -19,7 +19,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 tracing = "0.1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
-witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "68ed08e9d2a44c0aa3317d6f4f08116486722c55" }
+witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "7624e93f3eefa9ee50d17b6d318bc3f92c3472bb" }
 witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "f14e345a3d54dfbf5cea843a9f75619f3513b031" }
 
 [dev-dependencies]

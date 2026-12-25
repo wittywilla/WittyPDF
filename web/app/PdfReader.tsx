@@ -18,7 +18,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/build/pdf.mjs'
-import { centerline, cite, colorName, Define, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconClose, IconContents, IconDown, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, roveKey, saveInk, laterSaver, NotesFiles, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
+import { centerline, cite, colorName, Define, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconClose, IconContents, IconDown, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, remoteKey, roveKey, saveInk, laterSaver, NotesFiles, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
 import './pdf.css'
 import { pdfjs } from './library'
 import { linkName, linksOf, nearest, webAddress, wordsUnder, type Link, type Spot } from './links'
@@ -887,14 +887,14 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
     const at = e.target as HTMLElement
     const box = at.closest?.<HTMLElement>('.reader-bar, .reader-foot, .pdf-find')
     const up = e.key === 'ArrowUp', down = e.key === 'ArrowDown'
-    if (box) {
-      if (up || down) { if (down === box.matches('.reader-bar')) pageEl(where().page)?.focus({ preventScroll: true }); return true }
+    if (box?.matches('.pdf-find')) {
+      if (up || down) { pageEl(where().page)?.focus({ preventScroll: true }); return true }
       return at.tagName !== 'INPUT' && roveKey(box, e.key)
     }
+    if (box) return remoteKey(e, pokeBar, () => pageEl(where().page)?.focus({ preventScroll: true }))
     if (at.closest?.('[data-rove], input, textarea, select')) return false
     if (up || down) { stepLink(down ? 1 : -1); return true }
-    if (e.key === 'Enter' && !at.closest?.('button')) { pokeBar(); document.querySelector<HTMLElement>('.reader-bar button')?.focus(); return true }
-    return false
+    return remoteKey(e, pokeBar, () => pageEl(where().page)?.focus({ preventScroll: true }))
   }
   const onKey = (e: KeyboardEvent) => {
     if (tv && !overlay && !inkMode && onTvKey(e)) { e.preventDefault(); return }
@@ -1080,9 +1080,9 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
                   <button className={p.spread ? 'active' : ''} onClick={() => { keep.current = where(); setPrefs({ spread: true }) }}>Two pages</button>
                 </div>
               </Field>
-              <Field label="Page colour">
+              <Field label="Page color">
                 <div className="seg">{([['normal', 'As printed'], ['sepia', 'Sepia'], ['dark', 'Dark']] as const).map(([v, l]) => <button key={v} className={p.theme === v ? 'active' : ''} onClick={() => setPrefs({ theme: v })}>{l}</button>)}</div>
-                <p className="muted small">Dark shows light text on dark pages; pictures change colour too.</p>
+                <p className="muted small">Dark shows light text on dark pages; pictures change color too.</p>
               </Field>
               <p className="muted small">{host.device === 'tv' ? 'Left and right turn pages; up and down move, from link to link where there are any. OK shows the controls. Back closes the document.' : 'Ctrl + scroll, or + and −, zoom. Arrow keys and Page Up / Down turn pages.'}</p>
             </div>
