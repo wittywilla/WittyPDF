@@ -103,6 +103,7 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
   const [tries, setTries] = useState(0)
   const [links, setLinks] = useState<Link[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
+  const [hits, setHits] = useState<{ b: Box; now: boolean }[]>([]) // where the search words are on the page
   const [laid, setLaid] = useState(0) // counts the times the text layer was made, so the marks are made again
   useEffect(() => {
     if (!draw) {
@@ -141,7 +142,14 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
       try { await task.promise } catch (e) { return failed(e) }
       if (gone || !text.current) return
       text.current.replaceChildren()
-      layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text.current, viewport: vp })
+      const el = text.current
+      const factor = scale * page.userUnit
+      el.style.setProperty('--total-scale-factor', String(factor))
+      layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: el, viewport: vp })
+      // pdf.js writes this size with round(), which an older web view doesn't know.
+      const raw = vp.rawDims as { pageWidth: number; pageHeight: number }
+      el.style.width = `${raw.pageWidth * factor}px`
+      el.style.height = `${raw.pageHeight * factor}px`
       try { await layer.render(); if (!gone) setLaid((k) => k + 1) } catch { /* cancelled */ }
     }).catch(failed)
     return () => { gone = true; task?.cancel(); layer?.cancel() }
@@ -163,28 +171,37 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
     const spans: { el: HTMLElement; from: number; to: number }[] = []
     let joined = ''
     for (const x of leaves) {
-      x.classList.remove('pdf-hit', 'pdf-hit-now')
       const t = x.tagName === 'BR' ? ' ' : x.textContent || ''
       if (x.tagName !== 'BR') spans.push({ el: x, from: joined.length, to: joined.length + t.length })
       joined += t
     }
     const want = mark.toLowerCase()
-    if (!want) return
+    const paper = el.parentElement!.getBoundingClientRect()
+    const found: { b: Box; now: boolean }[] = []
+    if (!want) { setHits((h) => (h.length ? found : h)); return }
     const low = joined.toLowerCase()
     let target: HTMLElement | null = null
     let n = 0
     for (let at = low.indexOf(want); at >= 0; at = low.indexOf(want, at + want.length), n++) {
+      const pieces: Box[] = []
       for (const sp of spans) {
         if (sp.to <= at || sp.from >= at + want.length) continue
-        sp.el.classList.add('pdf-hit')
-        if (n === active) { sp.el.classList.add('pdf-hit-now'); target ??= sp.el }
+        if (n === active) target ??= sp.el
+        const node = sp.el.firstChild
+        if (!(node instanceof Text)) continue
+        const range = document.createRange()
+        range.setStart(node, Math.max(0, at - sp.from))
+        range.setEnd(node, Math.min(node.length, at + want.length - sp.from))
+        for (const r of range.getClientRects()) if (r.width > 0) pieces.push(boxOn(index, r, paper))
       }
+      for (const b of mergeBoxes(pieces)) found.push({ b, now: n === active })
     }
+    setHits(found)
     target?.scrollIntoView({ block: 'center', inline: 'nearest' })
   }, [mark, active, laid])
 
   return (
-    <div className="pdf-page" data-page={index} dir="ltr" tabIndex={-1} role="group" aria-label={`Page ${index + 1}`} style={{ width: size.w * scale, height: size.h * scale, ['--scale-factor' as any]: scale }}>
+    <div className="pdf-page" data-page={index} dir="ltr" tabIndex={-1} role="group" aria-label={`Page ${index + 1}`} style={{ width: size.w * scale, height: size.h * scale }}>
       <canvas ref={canvas} style={{ filter: FILTERS[theme] }} aria-hidden="true" />
       <div className="pdf-marks" aria-hidden="true">
         {boxes.map(({ a, b }, i) => (
@@ -192,6 +209,11 @@ const Page = memo(function Page({ doc, index, size, scale, draw, theme, boxes, s
             style={{ left: `${b[1] * 100}%`, top: `${b[2] * 100}%`, width: `${b[3] * 100}%`, height: `${b[4] * 100}%`, background: fill(a.color, dark ? 0.45 : 0.4) }} />
         ))}
       </div>
+      {hits.length > 0 && (
+        <div className="pdf-hits" aria-hidden="true">
+          {hits.map(({ b, now }, i) => <div key={i} className={now ? 'pdf-hit pdf-hit-now' : 'pdf-hit'} style={{ left: `${b[1] * 100}%`, top: `${b[2] * 100}%`, width: `${b[3] * 100}%`, height: `${b[4] * 100}%` }} />)}
+        </div>
+      )}
       <div ref={text} className="textLayer" />
       <svg className="pdf-ink" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
         {strokes.map(({ a, s }) => <InkStroke key={a.id} s={s} color={a.color} blend={!dark} grain="ink-grain-pdf" />)}

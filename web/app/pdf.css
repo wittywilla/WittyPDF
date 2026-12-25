@@ -24,7 +24,9 @@
 .pdf-live { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
 .pdf-inking { touch-action: none; cursor: crosshair; }
 .pdf-inking .textLayer { pointer-events: none; user-select: none; }
-.pdf-hit { background: color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 2px; }
+.pdf-hits { position: absolute; inset: 0; pointer-events: none; }
+.pdf-hit { position: absolute; mix-blend-mode: multiply; background: color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 2px; }
+.theme-dark .pdf-hit { mix-blend-mode: screen; }
 .pdf-hit-now { background: color-mix(in srgb, var(--accent) 50%, transparent); box-shadow: 0 0 0 2px var(--accent); }
 
 /* The strip of page pictures beside the pages. */
@@ -87,8 +89,18 @@
    (Apache-2.0, Mozilla Foundation). */
 .textLayer { position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 1; }
 .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
-.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; }
-.textLayer span.markedContent { top: 0; height: 0; }
+/* pdf.js gives each piece its height, width and turn as these properties; without this rule the text you select isn't
+   where it is printed. */
+.textLayer { --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) {
+  --font-height: 0; --scale-x: 1; --rotate: 0deg; z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent { display: contents; }
+.textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 .textLayer span[role="img"] { user-select: none; cursor: default; }
 .textLayer ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .textLayer br::selection { background: transparent; }
