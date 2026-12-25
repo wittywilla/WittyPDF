@@ -20,7 +20,7 @@ tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync
 tracing = "0.1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 witty-ink = { git = "https://github.com/wittywilla/WittyInk", rev = "7624e93f3eefa9ee50d17b6d318bc3f92c3472bb" }
-witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "f14e345a3d54dfbf5cea843a9f75619f3513b031" }
+witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "74e43e2ea7b41a06b059a3dd7ffc35225067928d" }
 
 [dev-dependencies]
 tempfile = "3"
