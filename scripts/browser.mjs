@@ -163,6 +163,17 @@ try {
       return false })()`),
   )
   await until('its text is selectable', async () => /Alpha page, with a needle/.test(await ui("document.querySelector('.pdf-page .textLayer')?.textContent ?? ''")))
+  // The text that is selected and marked lies on the printed text: both begin and end at the same places.
+  const lies = await ui(`(() => {
+    const page = document.querySelector('.pdf-page'), c = page.querySelector('canvas'), p = page.getBoundingClientRect()
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+    let l = c.width, r = 0, t = c.height, b = 0
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4] < 100) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y) }
+    const s = page.querySelector('.textLayer span').getBoundingClientRect()
+    return { ink: [l / c.width, r / c.width, t / c.height, b / c.height], text: [(s.left - p.left) / p.width, (s.right - p.left) / p.width, (s.top - p.top) / p.height, (s.bottom - p.top) / p.height] }
+  })()`)
+  assert.ok(Math.abs(lies.ink[0] - lies.text[0]) < 0.01 && Math.abs(lies.ink[1] - lies.text[1]) < 0.01, `the text is as wide as it is printed: ${JSON.stringify(lies)}`)
+  assert.ok(lies.text[2] <= lies.ink[2] + 0.005 && lies.text[3] >= lies.ink[3] - 0.005, `the text is as high as it is printed: ${JSON.stringify(lies)}`)
   await shot('page')
   assert.ok(state.requests.some((r) => r === 'GET /api/reader/file'), 'the file came from the host')
   await until('the position is reported to the host', async () => /"progress"/.test(await hostLog()))
@@ -191,14 +202,14 @@ try {
   await click('Close search')
   await until('the marks go with the search', () => ui("!document.querySelector('.pdf-hit, .pdf-find')"))
 
-  // A phrase that runs over two text pieces (two fonts on one line) is one hit, and both pieces are marked.
+  // A phrase that runs over two text pieces (two fonts on one line) is one hit with one mark.
   await click('Search in the document')
   await until('the search box again', () => ui("!!document.querySelector('input[type=search]')"))
   await ui(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'crossing the line'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await ui("document.querySelector('input[type=search]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
   await until('one match', async () => /1 matches/.test(await ui('document.body.innerText')))
   await click('Search in the document')
-  await until('more than one text piece is marked, and together they are the phrase', () => ui("(() => { const m = [...document.querySelectorAll('.pdf-hit-now')]; return m.length >= 2 && m.map((s) => s.textContent).join('').replace(/\\s+/g, ' ').includes('crossing the line') })()"))
+  await until('one mark runs over both text pieces', () => ui("(() => { const m = [...document.querySelectorAll('.pdf-hit-now')], line = [...document.querySelectorAll('.pdf-page[data-page=\"1\"] .textLayer span')].map((x) => x.getBoundingClientRect()).filter((r) => m[0] && r.width && Math.abs(r.top - m[0].getBoundingClientRect().top) < r.height / 2); if (m.length !== 1 || line.length < 2) return false; const r = m[0].getBoundingClientRect(); return Math.abs(r.left - Math.min(...line.map((l) => l.left))) < 2 && Math.abs(r.right - Math.max(...line.map((l) => l.right))) < 2 })()"))
   await shot('split-hit')
   await click('Close search')
   await until('and the marks go', () => ui("!document.querySelector('.pdf-hit, .pdf-find')"))

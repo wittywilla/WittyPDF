@@ -7,6 +7,7 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 ### What's new
 
+- **Selecting, highlighting and searching mark the words themselves.** The invisible text lay smaller than the printed text, so marks landed beside it; now they cover it, on turned pages too, and a search marks only what was found.
 - **The reader follows the look**: no colours of its own flash before the app's arrive, and buttons have the look's corner.
 - Pages can be drawn on the server again, for covers and for apps: the module asks to start its own drawing program. The update asks an administrator to allow it.
 - A PDF that never finishes opening says so, with a way back, instead of waiting for ever.
