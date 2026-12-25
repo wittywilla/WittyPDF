@@ -7,8 +7,20 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 ### What's new
 
+- **The reader follows the look**: no colours of its own flash before the app's arrive, and buttons have the look's corner.
+- Pages can be drawn on the server again, for covers and for apps: the module asks to start its own drawing program. The update asks an administrator to allow it.
+- A PDF that never finishes opening says so, with a way back, instead of waiting for ever.
+- **Settings read as plain words:** every choice has a name, and explanations are full sentences.
+- A plain first page gives way to the first of the next few with a drawing.
+- PDFs already in the library get their covers when the module is updated.
+- **The whole first page is the cover**, whatever its shape: portrait, landscape or square. A picture lying beside the file stays the cover.
+- **Covers come after a later scan too:** each book left without one is offered one when a scan of its library finishes.
+- **A cover that can't be made is said in the server's log**, once for each file, with the reason.
+- **With no books library the shelf says so**, and an administrator has a button to add one.
 - **Made for WittyMediaServer 0.10.** Module API 7. The reader is a view of the module (`views.read`), and a small Rust program keeps each person's notes, highlights, handwriting, display choices and word lookups. The host serves the PDF itself.
 
+- **The reader opens in the web views of older TVs too:** where a browser lacks what the newest build of the PDF library needs, its older build is loaded.
+- **Contents and Page thumbnails are two different buttons:** the first opens the document's own table of contents, the second shows every page small beside it.
 - **A shelf of PDFs:** Continue reading, next in a series, new, and tabs for every PDF, series, authors and genres, with search. Mark as read and back.
 - **Titles, authors, pages and covers** are read from the files when a library is scanned.
 - **Save and bring back your notes:** as Markdown, or as a file that this and the other readers take back. Nothing is added twice.
@@ -18,7 +30,7 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 - An administrator can switch the online dictionary off.
 - **Links in a PDF work:** to a page or a named place in the file, with Back to where the link was, and to the web. A web link shows its whole address and asks before it opens; only http and https do. Nothing else a PDF asks for ever runs: no scripts, programs, files or forms. Links are reached by mouse, touch, keyboard and a remote, and a screen reader reads them as links.
 - **A remote's Next, Previous and Stop** turn the pages, in the direction the document is read, and keep the place.
-- **Apps can draw the pages themselves** (`book: true`): the contents and page sizes, a page as a picture of the width they ask for, its words with where they are, and a search. Only one page of the file is held at a time, so a scan of hundreds of megabytes opens in the same memory as a letter, and it gets a cover too.
+- **Apps can draw the pages themselves** (`book: true`): the contents and page sizes, a page as a picture of the width they ask for, its words in reading order with where each is (`readerWords`, at most 20,000 a page), and a search. Only one page of the file is held at a time, so a scan of hundreds of megabytes opens in the same memory as a letter, and it gets a cover too.
 - **Everything you keep moves in one file** (`/kept`): notes, handwriting, bookmarks and places, for the books you may open.
 
 ### Changed

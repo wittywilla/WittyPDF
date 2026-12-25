@@ -17,10 +17,10 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import * as pdfjs from 'pdfjs-dist/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/build/pdf.mjs'
 import { centerline, cite, colorName, Define, Field, fill, HighlightEditor, hits, IconBack, IconBookmark, IconClose, IconContents, IconDown, IconHandwriting, IconNext, IconNotes, IconPrev, IconSearch, IconSettings, IconSpeaker, IconStop, IconZoomIn, IconZoomOut, InkBar, InkDefs, InkStroke, loadInk, NotesPanel, outline, pointPressure, Range, roveKey, saveInk, laterSaver, NotesFiles, SelectionBar, Sheet, useAnnotations, useColorLabels, useHost, type Ann, type DrawTool, type InkPrefs, type Stroke } from '@wittywilla/wittyink'
 import './pdf.css'
+import { pdfjs } from './library'
 import { linkName, linksOf, nearest, webAddress, wordsUnder, type Link, type Spot } from './links'
 import { OpenAddress } from './OpenAddress'
 import { pdfKey } from './pdfKeys'
@@ -40,9 +40,8 @@ import { whenVoices } from './speech'
 // are drawn, and canvases are capped in size, so long books stay light on
 // low-end hardware.
 
-// The worker and the decoders are this view's own files (scripts/build.mjs puts them next to app.js).
+// The library, its worker and the decoders are this view's own files (scripts/build.mjs puts them next to app.js).
 const OWN = import.meta.url
-pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.mjs', OWN).href
 const ASSETS = new URL('./pdfjs/', OWN).href
 
 // The reader host of the kit (adaptHost), and the device the view runs on (read.tsx adds it).
@@ -62,6 +61,12 @@ const ZOOM_LOW = 0.25
 const ZOOM_TOP = 5
 const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4]
 const FILTERS: Record<Prefs['theme'], string> = { normal: 'none', sepia: 'sepia(.35) brightness(.97)', dark: 'invert(.9) hue-rotate(180deg)' }
+
+// How long nothing may be heard of a document being opened.
+const STALL = 30_000
+
+// Small pages in a grid: the kit's icons have none that says so.
+const IconThumbs = () => <svg viewBox="0 0 24 24" width={20} height={20} fill="currentColor" aria-hidden="true"><path d="M4 3h6v8H4zm10 0h6v8h-6zM4 13h6v8H4zm10 0h6v8h-6z" /></svg>
 
 // A rectangle of the window as a box on its page.
 const boxOn = (page: number, r: DOMRect, pr: DOMRect): Box => [page, (r.left - pr.left) / pr.width, (r.top - pr.top) / pr.height, r.width / pr.width, r.height / pr.height]
@@ -272,7 +277,6 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
   const [current, setCurrent] = useState(0)
   const [near, setNear] = useState<Set<number>>(new Set())
   const [panel, setPanel] = useState<null | 'contents' | 'notes' | 'search' | 'display'>(null)
-  const [tab, setTab] = useState<'outline' | 'pages'>('outline')
   const [outlineItems, setOutline] = useState<OutlineItem[] | null>(null)
   const [sel, setSel] = useState<{ x: number; y: number; y2: number; quote: string; boxes: Box[] } | null>(null)
   const [edit, setEdit] = useState<{ ann: Ann; x: number; y: number } | null>(null)
@@ -320,6 +324,20 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
   useEffect(() => {
     const task = pdfjs.getDocument({ ...host.pdf, enableXfa: false, disableAutoFetch: true, rangeChunkSize: 1 << 18, wasmUrl: ASSETS + 'wasm/', iccUrl: ASSETS + 'iccs/', cMapUrl: ASSETS + 'cmaps/', cMapPacked: true, standardFontDataUrl: ASSETS + 'standard_fonts/' })
     let gone = false
+    // A document that never arrives says so: when nothing more of it is heard for this long, waiting is over.
+    let quiet = 0
+    const listen = () => {
+      clearTimeout(quiet)
+      quiet = window.setTimeout(() => {
+        gone = true
+        task.destroy()
+        host.report?.('warn', 'a PDF never finished opening')
+        fail({ code: 'stalled' })
+      }, STALL)
+    }
+    listen()
+    task.onProgress = () => { if (quiet) listen() }
+    const heard = () => { clearTimeout(quiet); quiet = 0 }
     task.promise.then(async (d) => {
       // The module has refused a locked file before this (read.tsx). pdf.js mends files whose table the module couldn't
       // read, and opens one with only an owner password without asking: a lock found now is refused all the same.
@@ -328,6 +346,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       const right = (await d.getViewerPreferences().catch(() => null))?.Direction === 'R2L'
       const first = (await d.getPage(1)).getViewport({ scale: 1 })
       if (gone) return
+      heard()
       setRtl(right)
       setSizes(Array.from({ length: d.numPages }, () => ({ w: first.width, h: first.height })))
       const start = host.start
@@ -335,6 +354,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       setDoc(d)
     }).catch((e) => {
       if (gone) return
+      heard()
       const locked = e?.name === 'PasswordException'
       host.report?.('warn', locked ? 'a PDF is password-protected' : 'a PDF could not be opened', locked ? undefined : { stack: errText(e) })
       // The app's answer (gone, not allowed, away) isn't the file's fault.
@@ -342,7 +362,7 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
       else if (e?.name === 'ResponseException') fail(e.status ? { status: e.status } : {})
       else fail({ code: 'unreadable' })
     })
-    return () => { gone = true; task.destroy() }
+    return () => { gone = true; heard(); task.destroy() }
   }, [host.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -928,8 +948,8 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
           <button className="ibtn" onClick={() => zoomBy(1)} aria-label="Zoom in" title="Zoom in (+)"><IconZoomIn /></button>
         </div>
         <span className="rd-gap rd-wide" />
-        <button className={'ibtn' + (panel === 'contents' ? ' on' : '')} onClick={() => setPanel(panel === 'contents' ? null : 'contents')} aria-label="Contents and pages" title="Contents and pages"><IconContents /></button>
-        <button className={'ibtn' + (strip ? ' on' : '')} onClick={() => setStrip(!strip)} aria-pressed={strip} aria-label="Page thumbnails" title="Page thumbnails"><IconContents /></button>
+        <button className={'ibtn' + (panel === 'contents' ? ' on' : '')} onClick={() => setPanel(panel === 'contents' ? null : 'contents')} aria-label="Contents" title="Contents"><IconContents /></button>
+        <button className={'ibtn' + (strip ? ' on' : '')} onClick={() => setStrip(!strip)} aria-pressed={strip} aria-label="Page thumbnails" title="Page thumbnails"><IconThumbs /></button>
         <button className={'ibtn' + (panel === 'search' ? ' on' : '')} onClick={() => setPanel(panel === 'search' ? null : 'search')} aria-label="Search in the document" title="Search (/)"><IconSearch /></button>
         <button className={'ibtn' + (panel === 'notes' ? ' on' : '')} onClick={() => setPanel(panel === 'notes' ? null : 'notes')} aria-label="Notes and highlights" title="Notes and highlights"><IconNotes /></button>
         <span className="rd-gap rd-wide" />
@@ -980,9 +1000,8 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
         <Sheet title={{ contents: 'Contents', notes: 'Notes & highlights', search: 'Search', display: 'Display' }[panel]} onClose={() => setPanel(null)}>
           {panel === 'contents' && (
             <>
-              <div className="seg pdf-tabs">{(['outline', 'pages'] as const).map((v) => <button key={v} className={tab === v ? 'active' : ''} aria-pressed={tab === v} onClick={() => setTab(v)}>{v === 'outline' ? 'Outline' : 'Pages'}</button>)}</div>
-              {tab === 'outline' && (outlineItems === null ? <div className="spinner" role="status" aria-label="Loading the outline" /> : outlineItems.length === 0
-                ? <div className="rd-empty"><b>No outline</b><p>This document has no table of contents. Pages shows every page.</p></div>
+              {(outlineItems === null ? <div className="spinner" role="status" aria-label="Loading the outline" /> : outlineItems.length === 0
+                ? <div className="rd-empty"><b>No outline</b><p>This document has no table of contents. Page thumbnails shows every page.</p></div>
                 : <div className="pdf-outline" data-rove onKeyDown={rove} role="group" aria-label="Outline">{(() => {
                   let cur = -1
                   outlineAt.forEach((pg, i) => { if (pg >= 0 && pg <= current) cur = i })
@@ -1002,7 +1021,6 @@ export default function PdfReader({ fail }: { fail: (problem: Problem) => void }
                   })
                   return rows
                 })()}</div>)}
-              {tab === 'pages' && doc && <div className="pdf-thumbs" data-rove onKeyDown={rove}>{sizes.map((_, i) => <Thumb key={i} doc={doc} index={i} current={i === current} go={() => { goTo(i); setPanel(null) }} />)}</div>}
             </>
           )}
           {panel === 'notes' && (<>

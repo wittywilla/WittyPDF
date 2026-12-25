@@ -137,7 +137,7 @@ impl Room {
         let mut open = match self.open.take() {
             Some(o) => o,
             None => Open::start().map_err(|e| {
-                tracing::warn!(cat = "reader", err = %e, "the program that draws pages couldn't be started");
+                tracing::warn!(cat = "reader", "the program that draws pages couldn't be started: {e}");
                 Fail::new(503, "PDF503", "pages can't be drawn here just now")
             })?,
         };

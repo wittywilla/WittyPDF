@@ -37,7 +37,7 @@ test('witty.json declares the view the build makes, and the page holds nothing a
       assert.equal(v.title, views[name].title)
       assert.equal(v.fallback, false, 'a reader has no page of screens to fall back to')
       const files = readdirSync(join(out, name)).sort()
-      assert.deepEqual(files, ['app.css', 'app.js', 'index.html', 'pdf.worker.min.mjs', 'pdfjs'])
+      assert.deepEqual(files, ['app.css', 'app.js', 'index.html', 'pdf.legacy.min.mjs', 'pdf.min.mjs', 'pdf.worker.legacy.min.mjs', 'pdf.worker.min.mjs', 'pdfjs'])
       const html = readFileSync(join(out, name, 'index.html'), 'utf8')
       assert.deepEqual([...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]), ['<script type="module" src="./app.js">'], 'one module script')
       assert.ok(!/<script[^>]*>\s*[^<\s]/.test(html), 'no inline script')
@@ -48,7 +48,7 @@ test('witty.json declares the view the build makes, and the page holds nothing a
       const pdfjs = walk(join(out, name, 'pdfjs'))
       for (const dir of ['wasm', 'iccs', 'cmaps', 'standard_fonts']) assert.ok(pdfjs.some((f) => f.startsWith(dir + '/') || f.startsWith(dir + '\\')), `pdfjs/${dir} has files`)
       assert.ok(pdfjs.some((f) => f.endsWith('.wasm')), 'a WASM decoder')
-      assert.ok(PDFJS_FILES.length === 5)
+      assert.ok(PDFJS_FILES.length === 8)
       const app = readFileSync(join(out, name, 'app.js'), 'utf8')
       assert.ok(app.includes('pdf.worker.min.mjs') && app.includes('pdfjs/'), 'the reader looks for them next to itself')
       assert.ok(!/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}\/[^"'`\s]*\.(?:js|mjs|wasm)/i.test(app.replace(/https?:\/\/(?:www\.)?(?:w3\.org|github\.com|mozilla\.org|developer\.mozilla\.org|react\.dev|reactjs\.org)[^"'`\s]*/g, '')), 'no script or decoder is fetched from outside')
@@ -99,8 +99,8 @@ test('the reader\'s choices of settings.json are the ones the reader reads and w
   const props = settings.properties
   assert.deepEqual(Object.keys(props).sort(), ['dictionary', 'pageColour', 'twoPages', 'zoom'])
   for (const [k, p] of Object.entries(props)) assert.equal(p['x-witty-scope'], k === 'dictionary' ? undefined : 'person', k)
-  assert.deepEqual(props.zoom.enum, ['width', 'page'])
-  assert.deepEqual(props.pageColour.enum, ['normal', 'sepia', 'dark'])
+  assert.deepEqual(props.zoom.oneOf.map((c) => c.const), ['width', 'page'])
+  assert.deepEqual(props.pageColour.oneOf.map((c) => c.const), ['normal', 'sepia', 'dark'])
   assert.deepEqual([props.zoom.default, props.twoPages.default, props.pageColour.default], ['width', false, 'normal'])
   const prefs = text('web/app/prefs.ts')
   assert.ok(prefs.includes("['width', 'page']") && prefs.includes("['normal', 'sepia', 'dark']"), 'prefs.ts reads the same values')
@@ -120,7 +120,8 @@ test('a PDF is opened untrusted: no scripts or forms, read in parts, from files 
     for (const o of ['wasmUrl: ASSETS', 'iccUrl: ASSETS', 'cMapUrl: ASSETS', 'standardFontDataUrl: ASSETS']) assert.ok(opts.includes(o), o)
     assert.ok(!/enableScripting\s*:\s*true|isEvalSupported\s*:\s*true/.test(opts))
   }
-  assert.match(src, /workerSrc = new URL\('\.\/pdf\.worker\.min\.mjs', OWN\)/)
+  const library = text('web/app/library.ts')
+  assert.ok(library.includes("'./pdf.worker.min.mjs'") && library.includes("'./pdf.worker.legacy.min.mjs'") && library.includes('new URL(') , 'the workers are the view\'s own')
   assert.match(src, /new URL\('\.\/pdfjs\/', OWN\)/)
   // A locked file is refused before pdf.js is given it, and once more if pdf.js finds a lock.
   const view = text('web/app/read.tsx')
@@ -135,8 +136,8 @@ test('a PDF is opened untrusted: no scripts or forms, read in parts, from files 
   // pdf.js 6.5 dropped isEvalSupported along with the code that compiled fonts with eval;
   // make sure the pdf.js the reader ships has no way to build code from a document.
   if (existsSync(join(root, 'node_modules/pdfjs-dist'))) {
-    for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
-      const lib = text(`node_modules/pdfjs-dist/build/${f}`)
+    for (const f of ['build/pdf.min.mjs', 'build/pdf.worker.min.mjs', 'legacy/build/pdf.min.mjs', 'legacy/build/pdf.worker.min.mjs']) {
+      const lib = text(`node_modules/pdfjs-dist/${f}`)
       assert.doesNotMatch(lib, /\bnew Function\s*\(|[^.\w$]eval\s*\(/, `${f} can compile code`)
     }
     assert.equal(json('node_modules/pdfjs-dist/package.json').version, '6.5.438', 'pdf.js is the pinned one')
@@ -179,7 +180,16 @@ test('the version is one: witty.json, package.json and Cargo.toml', () => {
 
 test('the permissions say why, and ask for no more than the routes use', () => {
   const caps = manifest.permissions.map((p) => p.capability)
-  assert.deepEqual(caps, ['data', 'features.provide', 'features.use', 'history.read', 'history.write', 'library.read', 'library.write', 'media.read', 'network'])
+  assert.deepEqual(caps, ['data', 'features.provide', 'features.use', 'history.read', 'history.write', 'library.read', 'library.write', 'media.read', 'programs', 'network'])
   for (const p of manifest.permissions) assert.ok(p.why.length > 20, p.capability)
   assert.deepEqual(manifest.permissions.at(-1).hosts, ['api.dictionaryapi.dev'])
+  assert.deepEqual(manifest.permissions.at(-2).programs, ['main'], 'no program but its own')
+})
+
+test('every setting reads as plain words and every choice has a name', () => {
+  for (const [key, p] of Object.entries(json('settings.json').properties)) {
+    assert.equal(p.enum, undefined, `${key}: choices are oneOf, each with a title`)
+    for (const c of p.oneOf ?? []) assert.ok(c.title?.trim(), `${key}: ${c.const} has a title`)
+    assert.doesNotMatch(p.description ?? '', /choices:|\(Group|Key[A-Z]/, key)
+  }
 })

@@ -206,8 +206,8 @@
       "get": {
         "operationId": "readerWords",
         "summary": "The words of one page, with where they are.",
-        "description": "In the order the page has them, at most 2,000 an answer; `next` is the `from` that goes on. Places are in points from the top left corner of the page as it is shown, the same as `sizes` of readerInfo. A scan has no words.",
-        "x-witty-auth": "user",
+        "description": "In the order they are read, at most 20,000. A box is left, top, width and height in points from the top left corner of the page as it is shown, the same as `sizes` of readerInfo. `after` says what follows a word when it isn't a blank. A page that is only a picture has no words.",
+        "x-witty-auth": "host",
         "parameters": [
           {
             "name": "item",
@@ -228,17 +228,6 @@
               "type": "integer",
               "minimum": 0
             }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "description": "The first word wanted, from 0.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "default": 0
-            }
           }
         ],
         "responses": {
@@ -248,16 +237,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PageWords"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`from` isn't a number.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2321,57 +2300,45 @@
       },
       "PageWords": {
         "type": "object",
-        "description": "Words of a page.",
+        "description": "The words of a page.",
         "required": [
-          "width",
-          "height",
           "words"
         ],
         "properties": {
-          "width": {
-            "type": "number",
-            "description": "The page's width in points."
-          },
-          "height": {
-            "type": "number",
-            "description": "The page's height in points."
-          },
           "words": {
             "type": "array",
-            "maxItems": 2000,
+            "maxItems": 20000,
             "items": {
               "type": "object",
               "description": "A word, and the box around it.",
               "required": [
                 "text",
-                "x",
-                "y",
-                "width",
-                "height"
+                "box"
               ],
               "properties": {
                 "text": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
                 },
-                "x": {
-                  "type": "number"
+                "box": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
                 },
-                "y": {
-                  "type": "number"
-                },
-                "width": {
-                  "type": "number"
-                },
-                "height": {
-                  "type": "number"
+                "after": {
+                  "type": "string",
+                  "enum": [
+                    "nothing",
+                    "line",
+                    "paragraph"
+                  ]
                 }
               }
             }
-          },
-          "next": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "There are more words, from this one on."
           }
         }
       },

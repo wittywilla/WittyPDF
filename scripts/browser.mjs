@@ -225,7 +225,7 @@ try {
 
   // The outline: nested, collapsible, goes to the page, and says where the reader is.
   const here = () => ui("document.querySelector('input[aria-label=\"Go to page\"]').value")
-  await click('Contents and pages')
+  await click('Contents')
   await until('the outline', async () => /Chapter one[\s\S]*Section 1\.1[\s\S]*Chapter two/.test(await ui("document.querySelector('.pdf-outline')?.innerText ?? ''")))
   await click('Collapse Chapter one')
   await until('a collapsed chapter hides its section', async () => !/Section 1\.1/.test(await ui("document.querySelector('.pdf-outline').innerText")))
@@ -233,12 +233,12 @@ try {
   await until('and shows it again', async () => /Section 1\.1/.test(await ui("document.querySelector('.pdf-outline').innerText")))
   await ui("[...document.querySelectorAll('.pdf-outline .rd-list-item')].find((b) => b.textContent === 'Chapter two').click()")
   await until('the panel closes and the third page shows', async () => (await here()) === '3' && !(await ui("!!document.querySelector('.pdf-outline')")))
-  await click('Contents and pages')
+  await click('Contents')
   await until('the part the reader is in is marked', async () => (await ui("document.querySelector('.pdf-outline [aria-current=location]')?.textContent")) === 'Chapter two')
   await realClick('.pdf-ol-toggle')
   await press('ArrowDown', 'ArrowDown')
   await until('the arrow keys move between entries', async () => (await ui('document.activeElement?.textContent')) === 'Chapter one')
-  await ui("document.querySelector('button[aria-label=\"Contents and pages\"]').click()")
+  await ui("document.querySelector('button[aria-label=\"Contents\"]').click()")
 
   // The thumbnail strip: every page, drawn, the current one marked, a click goes there, the arrows move between them.
   await ui("document.querySelector('button[aria-label=\"Page thumbnails\"]').click()")
@@ -284,9 +284,9 @@ try {
   view = await open('read', 'locked')
   await until('the password message', async () => /protected by a password/.test(await ui('document.body.innerText')))
   await until('and it is reported as a warning, without the address', async () => /"report","warn","a PDF is password-protected"/.test(await hostLog()))
-  assert.ok(await ui("!!document.querySelector('.error .btn')"), 'with a Back button')
+  assert.ok(await ui("!!document.querySelector('.wk-failed .btn')"), 'with a Back button')
   view = await open('read', 'broken')
-  await until('the damaged-file message', async () => /can’t be opened\. The file may be damaged/.test(await ui('document.body.innerText')))
+  await until('the damaged-file message', async () => /can’t be opened\s+The file may be damaged/.test(await ui('document.body.innerText')))
   await until('and it is reported', async () => /"report","warn","a PDF could not be opened"/.test(await hostLog()))
   assert.ok(!/ticket=/.test(await hostLog()), 'a ticket never reaches the log')
   view = await open('read', 'many')

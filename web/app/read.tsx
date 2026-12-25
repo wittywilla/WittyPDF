@@ -10,6 +10,7 @@ import { Failed, type Words } from '../failed'
 import { keepPlace } from '../place'
 import { readerHost } from '../witty-reader.js'
 import PdfReader, { type Problem } from './PdfReader'
+import { loadLibrary } from './library'
 import { listen } from './remote'
 import '@wittywilla/wittyink/kit.css'
 import './view.css'
@@ -22,6 +23,7 @@ function why(f: Problem): Words {
   if (f.code === 'password' || f.code === 'PDF423') return { title: 'This PDF is protected by a password', body: 'Protected files can’t be opened here, also those that other programs open without asking for the password. Open it in another program, or use a copy without protection.' }
   const more = [f.message, f.fix].filter(Boolean).map((s) => s!.trim().replace(/[^.!?]$/, '$&.')).join(' ')
   if (f.code === 'locked' || f.code === 'unreadable') return { title: 'This PDF can’t be opened', body: more || 'The file may be damaged.' }
+  if (f.code === 'stalled') return { title: 'This PDF is taking too long to open', body: 'Its pages never arrived. Check the connection, then try again.' }
   if (f.status === 404) return { title: 'This PDF isn’t here', body: 'It was moved or removed, or you may not open it.' }
   return { title: 'This PDF can’t be opened right now', body: more || 'Something went wrong. Try again in a moment.' }
 }
@@ -62,6 +64,7 @@ async function open() {
     const base = await keepPlace((op, args) => call(op, args), String(witty.params?.item ?? ''), await readerHost(witty))
     const host = Object.assign(await adaptHost(witty as never, base as never), { device: witty.hello?.device })
     if (base.failure) return fail(base.failure)
+    await loadLibrary(import.meta.url)
     document.title = host.book.title
     // A key of its own each time, so trying again opens the document again.
     root.render(<HostContext.Provider value={host}><PdfReader key={Date.now()} fail={fail} /></HostContext.Provider>)

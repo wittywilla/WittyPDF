@@ -25,6 +25,7 @@
 mod define;
 mod host;
 mod model;
+mod noted;
 mod notes;
 mod pages;
 mod room;
@@ -37,6 +38,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod this;
+mod whole;
 
 // The shelf's pages name them as the other readers do.
 pub(crate) use witty_pdf::shelf;
@@ -46,9 +48,14 @@ use routes::App;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sources::Viewer;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Duration;
 use witty::{
     Cx, Module, Problem, events,
+    host::ListItemsParams,
     module::{BackupPrepared, Describe, Described, Event, Identified, Identify, Uninstall},
 };
 
@@ -62,12 +69,71 @@ async fn item_changed(app: Arc<App>, cx: Cx, event: Event) -> Result<(), Problem
     app.last.clear();
     app.shelves.clear();
     match scan::on_item(&app.work, &routes::host(&cx), &event.data).await {
-        Ok(scan::Cover::Refused) => tracing::debug!(cat = "library", "the server doesn't let the module set a book's picture"),
         Ok(_) => {}
-        // A PDF that can't be read has no cover; the reader says why when someone opens it.
+        // A book that went in the meantime has no cover to give.
         Err(f) if f.status < 500 => tracing::debug!(cat = "library", code = f.code, "no cover for a PDF"),
         Err(f) => return Err(f.into()),
     }
+    Ok(())
+}
+
+/// One walk at a time, and how many are asked for: the server leaves the module running while there are any.
+static WALK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+static WALKING: AtomicUsize = AtomicUsize::new(0);
+
+/// How many titles a walk asks the server for at once, and how long it rests after one and after that many, so that
+/// a small computer hardly notices it.
+const BATCH: i64 = 20;
+const REST: Duration = Duration::from_millis(200);
+const BETWEEN: Duration = Duration::from_secs(2);
+
+/// Offers a cover to each title with no picture of its own: of one library, or of every books library. The work goes
+/// on after the call that asked for it is answered.
+fn walk(app: Arc<App>, cx: &Cx, library: Option<String>) {
+    let (client, host) = (cx.host_as_module().clone(), routes::host(cx));
+    WALKING.fetch_add(1, Ordering::SeqCst);
+    tokio::spawn(async move {
+        if let Ok(_one) = WALK.acquire().await {
+            let kind = library.is_none().then(|| "books".to_owned());
+            let mut ask = ListItemsParams { library, library_kind: kind, limit: Some(BATCH), ..Default::default() };
+            'walk: loop {
+                let Ok(page) = client.list_items(&ask).await else { break };
+                for item in page.items {
+                    if item.pictures.as_ref().is_some_and(|p| p.poster.is_some()) {
+                        continue;
+                    }
+                    match scan::cover(&app.work, &host, &item.id).await {
+                        // A server that refuses one refuses them all.
+                        Ok(scan::Cover::Refused) => break 'walk,
+                        Ok(scan::Cover::Set) => app.shelves.clear(),
+                        Ok(_) => {}
+                        Err(f) => tracing::debug!(cat = "library", code = f.code, "no cover for a PDF"),
+                    }
+                    tokio::time::sleep(REST).await;
+                }
+                match page.next {
+                    Some(next) if ask.cursor.as_ref() != Some(&next) => ask.cursor = Some(next),
+                    _ => break,
+                }
+                tokio::time::sleep(BETWEEN).await;
+            }
+        }
+        WALKING.fetch_sub(1, Ordering::SeqCst);
+    });
+}
+
+/// A scan finished: what it left without a cover is offered one, so that none waits for its file to change.
+async fn scanned(app: Arc<App>, cx: Cx, event: Event) -> Result<(), Problem> {
+    if let Some(library) = event.data.get("library").and_then(Value::as_str) {
+        walk(app, &cx, Some(library.to_owned()));
+    }
+    Ok(())
+}
+
+/// This version took over from another: the titles already there get their covers with nobody doing anything.
+async fn upgraded(app: Arc<App>, cx: Cx) -> Result<(), Problem> {
+    app.work.noted.look_again();
+    walk(app, &cx, None);
     Ok(())
 }
 
@@ -143,7 +209,7 @@ fn main() -> std::process::ExitCode {
 async fn module() -> std::process::ExitCode {
     let app = Arc::new(App::new(state::State::new(witty::data())));
     // Each handler holds the app, and hands a copy to every call.
-    let [a, b, c, d, e, f, g, h, i] = std::array::from_fn::<Arc<App>, 9, _>(|_| app.clone());
+    let [a, b, c, d, e, f, g, h, i, j] = std::array::from_fn::<Arc<App>, 10, _>(|_| app.clone());
     share(sources::register(Module::new(), &app), &app)
         .routes(routes::router(app.clone()))
         .identify(|_, r: Identify| async move { Ok::<Identified, Problem>(scan::identify(&r)) })
@@ -154,6 +220,12 @@ async fn module() -> std::process::ExitCode {
         .event(events::USER_DELETED, move |_, ev| forget(b.clone(), ev))
         .event(events::LIBRARY_ITEM_ADDED, move |cx, ev| item_changed(c.clone(), cx, ev))
         .event(events::LIBRARY_ITEM_CHANGED, move |cx, ev| item_changed(d.clone(), cx, ev))
+        .busy(|| WALKING.load(Ordering::SeqCst) > 0)
+        .upgrade({
+            let app = app.clone();
+            move |cx, _| upgraded(app.clone(), cx)
+        })
+        .event(events::LIBRARY_SCAN_FINISHED, move |cx, ev| scanned(j.clone(), cx, ev))
         .event(events::LIBRARY_ITEM_REMOVED, move |_, ev: Event| {
             item_removed(&e, &ev);
             async { Ok(()) }

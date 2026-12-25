@@ -11,6 +11,7 @@
   "server": ">=0.10.0-alpha <0.11.0",
   "summary": "PDFs with selectable text, zoom, outline, thumbnails and search, a shelf of them with covers, and highlights, notes and handwriting.",
   "description": "docs/description.md",
+  "icon": "icon.svg",
   "categories": [
     "books"
   ],
@@ -54,6 +55,19 @@
     {
       "capability": "media.read",
       "why": "Reads a PDF's file: its title and author when a scan looks at it, its first page for the cover, and which copy of a book it is when notes are saved to a file."
+    },
+    {
+      "capability": "programs",
+      "why": "Draws pages in a second process of its own, so a broken PDF can't harm the rest.",
+      "programs": [
+        "main"
+      ],
+      "programLimits": {
+        "main": {
+          "memory": "256MB",
+          "cpu": 1
+        }
+      }
     },
     {
       "capability": "network",
@@ -133,6 +147,10 @@
       },
       {
         "type": "library.item.removed"
+      },
+      {
+        "type": "library.scan.finished",
+        "wake": true
       }
     ]
   },

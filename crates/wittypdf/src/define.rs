@@ -52,7 +52,7 @@ fn ask(url: &str) -> Result<Option<Value>, Fail> {
 }
 
 fn no_answer(e: &dyn std::fmt::Display) -> Fail {
-    tracing::warn!(err = %e, "the dictionary didn't answer");
+    tracing::warn!("the dictionary on the internet didn't answer: {e}");
     Fail::new(502, "PDF502", "the dictionary didn't answer")
 }
 

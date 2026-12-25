@@ -283,7 +283,7 @@ fn highlight(page: i64, y: f64) -> Value {
 }
 
 /// Every route api.json documents is one the program answers, with the same operation id, and the
-/// reverse; the four that take a book apart are the host's, each other is for a signed-in person.
+/// reverse; the five an app's own reader asks for are the host's, each other is for a signed-in person.
 #[test]
 fn integration_routes() {
     let api: Value = serde_json::from_str(include_str!("../../../api.json")).unwrap();
@@ -292,7 +292,7 @@ fn integration_routes() {
         for (method, op) in item.as_object().unwrap() {
             documented.push((method.to_uppercase(), path.clone(), op["operationId"].as_str().unwrap().to_owned()));
             let id = op["operationId"].as_str().unwrap();
-            let hosts = ["readerInfo", "readerPage", "readerChapter", "readerSearch"].contains(&id);
+            let hosts = ["readerInfo", "readerPage", "readerWords", "readerChapter", "readerSearch"].contains(&id);
             assert_eq!(op["x-witty-auth"], if hosts { "host" } else { "user" }, "{method} {path}");
         }
     }
@@ -318,12 +318,17 @@ fn manifest_matches_the_program() {
         "library.read",
         "library.write",
         "media.read",
+        "programs",
         "network",
     ];
     assert_eq!(caps, wanted);
     let of = |cap: &str| m["permissions"].as_array().unwrap().iter().find(|p| p["capability"] == cap).unwrap().clone();
     for cap in ["history.read", "history.write", "network"] {
         assert_eq!(of(cap)["optional"], true, "{cap}: without it the reader still works");
+    }
+    // The box lets a module start a process only when it asks: without this no page is drawn.
+    if include_str!("room.rs").contains("Command::new") {
+        assert_eq!(of("programs")["programs"], json!(["main"]));
     }
     assert_eq!(of("features.use")["features"], json!(["reader.ink"]));
     assert_eq!(of("features.provide")["features"], json!(["notes.pdf"]));
@@ -345,7 +350,10 @@ fn manifest_matches_the_program() {
         .map(|e| e.as_str().or_else(|| e["type"].as_str()).unwrap().to_owned())
         .collect();
     use witty::events as ev;
-    assert_eq!(events, [ev::USER_DELETED, ev::LIBRARY_ITEM_ADDED, ev::LIBRARY_ITEM_CHANGED, ev::LIBRARY_ITEM_REMOVED]);
+    assert_eq!(
+        events,
+        [ev::USER_DELETED, ev::LIBRARY_ITEM_ADDED, ev::LIBRARY_ITEM_CHANGED, ev::LIBRARY_ITEM_REMOVED, ev::LIBRARY_SCAN_FINISHED]
+    );
     assert_eq!(m["extends"]["scan"]["extensions"], json!([witty_pdf::formats::EXTENSION]));
     assert_eq!(m["routes"], "api.json");
     assert_eq!(m["settings"], "settings.json");
@@ -385,7 +393,10 @@ fn person_keys_are_the_settings_of_the_page() {
     for (k, p) in &props {
         assert_eq!(p["x-witty-scope"], "person", "{k}");
         // What the route accepts is what the page offers.
-        let offered: Vec<Value> = p["enum"].as_array().cloned().unwrap_or_else(|| vec![json!(true), json!(false)]);
+        let offered: Vec<Value> = p["oneOf"]
+            .as_array()
+            .map(|c| c.iter().map(|c| c["const"].clone()).collect())
+            .unwrap_or_else(|| vec![json!(true), json!(false)]);
         for v in offered {
             assert!(routes::valid_choice(k, &v), "{k}={v}");
         }
@@ -604,8 +615,8 @@ async fn pages_are_given_to_those_who_may_open_the_book() {
     assert_eq!(info, json!({ "pages": 2, "toc": [], "sizes": [[200.0, 100.0], [200.0, 100.0]] }));
     assert!(pages::page(&t.app, &ann, "free", 1, 100).await.unwrap().starts_with(&[0xff, 0xd8]), "a JPEG");
     assert_eq!(pages::page(&t.app, &ann, "free", 2, 100).await.unwrap_err().status, 404);
-    let words = pages::words(&t.app, &ann, "free", 0, 1).await.unwrap();
-    assert_eq!((words["words"].as_array().unwrap().len(), &words["words"][0]["text"]), (1, &json!("tide")));
+    let words = pages::words(&t.app, &ann, "free", 0).await.unwrap();
+    assert_eq!((words["words"].as_array().unwrap().len(), &words["words"][0]["text"]), (2, &json!("low")));
     let found = async |q: &str| pages::search(&t.app, &ann, "free", q.into()).await.map(|v| v["hits"].clone());
     assert_eq!(found("WATER").await.unwrap()[0]["chapter"], 1);
     assert_eq!(found("snow").await.unwrap(), json!([]));
@@ -617,7 +628,7 @@ async fn pages_are_given_to_those_who_may_open_the_book() {
     let bob = t.host(BOB);
     assert_eq!(pages::info(&t.app, &bob, "free").await.unwrap_err().status, 404);
     assert_eq!(pages::page(&t.app, &bob, "free", 0, 100).await.unwrap_err().status, 404);
-    assert_eq!(pages::words(&t.app, &bob, "free", 0, 0).await.unwrap_err().status, 404);
+    assert_eq!(pages::words(&t.app, &bob, "free", 0).await.unwrap_err().status, 404);
     assert_eq!(pages::search(&t.app, &bob, "free", "tide".into()).await.unwrap_err().status, 404);
 }
 
@@ -628,7 +639,7 @@ async fn a_page_that_ends_its_room_fails_alone() {
     let ann = t.host(ANN);
     t.app.work = scan::Work::with(Rooms::Ends);
     assert_eq!(pages::page(&t.app, &ann, "a", 0, 100).await.unwrap_err().status, 422);
-    assert_eq!(pages::words(&t.app, &ann, "a", 0, 0).await.unwrap_err().status, 422);
+    assert_eq!(pages::words(&t.app, &ann, "a", 0).await.unwrap_err().status, 422);
     assert_eq!(scan::cover(&t.app.work, &ann, "a").await.unwrap(), Cover::None);
     assert_eq!(
         pages::search(&t.app, &ann, "a", "tide".into()).await.unwrap(),

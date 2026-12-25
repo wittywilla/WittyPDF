@@ -45,6 +45,8 @@ const WAIT: std::time::Duration = std::time::Duration::from_secs(25);
 /// Each piece ends in time by itself: reading has [`witty_pdf::limits::MAX_WORK`] and [`witty_pdf::limits::MAX_TIME`], and
 /// drawing is done in a [`Room`], which is ended.
 pub struct Work {
+    /// What has been said of PDFs with no cover.
+    pub noted: crate::noted::Noted,
     turn: Semaphore,
     rooms: Rooms,
 }
@@ -58,7 +60,7 @@ impl Default for Work {
 impl Work {
     /// Work whose pages are drawn in these rooms.
     pub fn with(rooms: Rooms) -> Self {
-        Self { turn: Semaphore::new(1), rooms }
+        Self { noted: Default::default(), turn: Semaphore::new(1), rooms }
     }
 
     /// Does it when it is its turn, with a room to draw in.
@@ -126,18 +128,36 @@ pub async fn cover<H: Hosting>(work: &Work, host: &H, id: &str) -> Result<Cover,
     if it.has_poster {
         return Ok(Cover::HasPoster);
     }
+    let (name, size) = (file.name.clone(), file.size);
+    if work.noted.hopeless(&it.id, size) {
+        return Ok(Cover::None);
+    }
     let source = Buffered::new(HostSource::new(host.clone(), FileId { item: it.id.clone(), index: file.index, scan: None }, file.size));
     let drawn = work
         .draw(move |room| {
-            let page = Document::open(&source).and_then(|d| d.excerpt(0, true)).map_err(refused)?;
-            room.ask(Job::Cover(MOST_COVER), page)
+            let book = Document::open(&source).map_err(refused)?;
+            crate::whole::first_drawn(|n| {
+                let page = book.excerpt(n, true).map_err(refused)?;
+                room.ask(Job::Cover(MOST_COVER), page)
+            })
         })
         .await?;
-    let Ok(jpeg) = drawn else { return Ok(Cover::None) };
-    Ok(match host.put_poster(id, "image/jpeg", jpeg).await? {
+    let jpeg = match drawn {
+        Ok(j) => j,
+        Err(f) => {
+            // Only a file that is wrong in itself stays wrong.
+            work.noted.warn(&it.id, &name, size, &f.message, f.status == 422 || f.status == 413);
+            return Ok(Cover::None);
+        }
+    };
+    let (kind, picture) = work.run(move || crate::whole::on_a_card(jpeg)).await?;
+    Ok(match host.put_poster(id, kind, picture).await? {
         Put::Done => Cover::Set,
         Put::Kept => Cover::Kept,
-        Put::Refused => Cover::Refused,
+        Put::Refused => {
+            work.noted.warn(&it.id, &name, size, "the server refused the picture", false);
+            Cover::Refused
+        }
     })
 }
 

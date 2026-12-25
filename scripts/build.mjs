@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 // Builds the reader view of WittyPDF (views.read in witty.json) into the folder its `root` names:
 // web/dist/read/ with an index.html, one script and one stylesheet, and pdf.js's own files next to them:
-// its worker (pdf.worker.min.mjs) and the decoders and tables it fetches when a page needs them (pdfjs/wasm,
+// the library's two builds with their workers, and the decoders and tables it fetches when a page needs them (pdfjs/wasm,
 // pdfjs/iccs, pdfjs/cmaps, pdfjs/standard_fonts). A view runs under strict content rules, so the page has no
 // inline script or style and loads nothing from outside.
 //
@@ -20,7 +20,11 @@ export const views = {
 
 /** What of pdfjs-dist goes into the view as it is: [from, to] in the package and in `pdfjs/`. */
 export const PDFJS_FILES = [
+  // The library's two builds, each with its worker: the view loads the one the browser can run (web/app/library.ts).
+  ['build/pdf.min.mjs', '../pdf.min.mjs'],
   ['build/pdf.worker.min.mjs', '../pdf.worker.min.mjs'],
+  ['legacy/build/pdf.min.mjs', '../pdf.legacy.min.mjs'],
+  ['legacy/build/pdf.worker.min.mjs', '../pdf.worker.legacy.min.mjs'],
   ['wasm', 'wasm'],
   ['iccs', 'iccs'],
   ['cmaps', 'cmaps'],
@@ -55,7 +59,8 @@ export async function buildViews(out = join(root, 'web/dist')) {
       bundle: true,
       format: 'esm',
       platform: 'browser',
-      target: ['es2022'],
+      // Older TVs' web views read this far; what they lack of the library comes with its legacy build.
+      target: ['es2020'],
       jsx: 'automatic',
       minify: true,
       sourcemap: false,
