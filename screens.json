@@ -1099,21 +1099,6 @@
       "placement": {
         "phone": "more"
       }
-    },
-    {
-      "id": "wittypdf-admin",
-      "label": "PDF reader",
-      "icon": "book",
-      "type": "page",
-      "page": "wittypdf-admin",
-      "when": {
-        "admin": true,
-        "hasLibrary": "books"
-      },
-      "placement": {
-        "phone": "more",
-        "tv": "hidden"
-      }
     }
   ]
 }
