@@ -714,7 +714,7 @@
           "props": {
             "title": "{each}",
             "empty": "message",
-            "emptyText": "This library can't be scanned from here."
+            "emptyText": "Once there is a books library, administrators can scan it here."
           },
           "source": {
             "item": "$each",
