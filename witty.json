@@ -104,6 +104,18 @@
   "routes": "api.json",
   "settings": "settings.json",
   "extends": {
+    "menus": [
+      {
+        "id": "wittypdf-admin",
+        "menu": "admin",
+        "label": "PDF reader",
+        "icon": "book",
+        "admin": true,
+        "run": {
+          "page": "wittypdf-admin"
+        }
+      }
+    ],
     "readers": [
       {
         "formats": [

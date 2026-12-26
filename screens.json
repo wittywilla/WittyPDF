@@ -714,7 +714,7 @@
           "props": {
             "title": "{each}",
             "empty": "message",
-            "emptyText": "This library can't be scanned from here."
+            "emptyText": "Once there is a books library, administrators can scan it here."
           },
           "source": {
             "item": "$each",
@@ -1098,21 +1098,6 @@
       },
       "placement": {
         "phone": "more"
-      }
-    },
-    {
-      "id": "wittypdf-admin",
-      "label": "PDF reader",
-      "icon": "book",
-      "type": "page",
-      "page": "wittypdf-admin",
-      "when": {
-        "admin": true,
-        "hasLibrary": "books"
-      },
-      "placement": {
-        "phone": "more",
-        "tv": "hidden"
       }
     }
   ]
