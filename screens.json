@@ -11,9 +11,6 @@
       "title": "PDFs",
       "icon": "book",
       "scope": "wittypdf",
-      "when": {
-        "hasLibrary": "books"
-      },
       "ttlSeconds": 10,
       "description": "The shelf of PDFs: what the person is reading, the next of each series, and tabs for every PDF, the newest, what they are reading and have finished, series, authors and genres, each with search.",
       "sections": [
@@ -21,7 +18,7 @@
           "id": "none",
           "component": "Notice",
           "props": {
-            "text": "There is no books library yet. An administrator adds one, and its PDFs appear here.",
+            "text": "Your PDFs show here once an administrator adds a books library.",
             "tone": "info"
           },
           "when": {
@@ -35,7 +32,7 @@
           "id": "none-admin",
           "component": "Notice",
           "props": {
-            "text": "There is no books library yet. Add one, choose Books as its kind and the folders your files are in.",
+            "text": "PDFs shows the PDFs from your libraries, with your place in each one. To start, add a library: choose Books as its kind, then the folders your files are in.",
             "tone": "info"
           },
           "when": {
@@ -51,7 +48,8 @@
           "props": {
             "label": "Add a books library",
             "icon": "plus",
-            "to": "/settings/libraries"
+            "to": "/settings/libraries",
+            "variant": "primary"
           },
           "when": {
             "not": {
@@ -75,6 +73,9 @@
             "show": "reading",
             "library": "$of",
             "limit": 20
+          },
+          "when": {
+            "hasLibrary": "books"
           }
         },
         {
@@ -91,6 +92,9 @@
             "show": "next",
             "library": "$of",
             "limit": 20
+          },
+          "when": {
+            "hasLibrary": "books"
           }
         },
         {
@@ -157,8 +161,8 @@
                     "emptyText": "No PDFs here",
                     "emptyHint": "Add PDFs to a books library's folders, then scan it. If you are searching, change the search or the filters.",
                     "emptyAction": {
-                      "label": "Open the library scan",
-                      "to": "/page/wittypdf-admin",
+                      "label": "Open Libraries",
+                      "to": "/settings/libraries",
                       "when": {
                         "admin": true,
                         "hasLibrary": "books"
@@ -200,8 +204,8 @@
                     "emptyText": "No PDFs here",
                     "emptyHint": "Add PDFs to a books library's folders, then scan it.",
                     "emptyAction": {
-                      "label": "Open the library scan",
-                      "to": "/page/wittypdf-admin",
+                      "label": "Open Libraries",
+                      "to": "/settings/libraries",
                       "when": {
                         "admin": true,
                         "hasLibrary": "books"
@@ -240,7 +244,7 @@
                     "title": "",
                     "cardStyle": "book",
                     "empty": "message",
-                    "emptyText": "Nothing begun",
+                    "emptyText": "Nothing started yet",
                     "emptyHint": "Open a PDF, and it shows here with how far you are."
                   },
                   "source": {
@@ -392,7 +396,10 @@
                 }
               ]
             }
-          ]
+          ],
+          "when": {
+            "hasLibrary": "books"
+          }
         }
       ]
     },
@@ -488,7 +495,7 @@
     {
       "id": "wittypdf-series",
       "kind": "custom",
-      "title": "{title}",
+      "title": "{name}",
       "icon": "collection",
       "scope": "wittypdf",
       "when": {
@@ -557,7 +564,7 @@
     {
       "id": "wittypdf-author",
       "kind": "custom",
-      "title": "{title}",
+      "title": "{name}",
       "icon": "user",
       "scope": "wittypdf",
       "when": {
@@ -626,7 +633,7 @@
     {
       "id": "wittypdf-genre",
       "kind": "custom",
-      "title": "{title}",
+      "title": "{name}",
       "icon": "filter",
       "scope": "wittypdf",
       "when": {
@@ -688,66 +695,6 @@
             "genre": "$item",
             "library": "$of",
             "filterable": true
-          }
-        }
-      ]
-    },
-    {
-      "id": "wittypdf-admin",
-      "kind": "custom",
-      "title": "PDF reader",
-      "icon": "book",
-      "description": "Each book library's scan (how far it has got, and Scan for changes and Full rescan), then a way to the reader's settings. A person who may not scan sees what the reader is and a way to their own settings.",
-      "scope": "wittypdf",
-      "sections": [
-        {
-          "id": "about",
-          "component": "Text",
-          "props": {
-            "role": "body",
-            "text": "WittyPDF reads the PDFs in your libraries. After you add some to a books library's folders, scan it here to see them, with their titles, authors and first pages as covers. How a page fits, two pages across, page colors and the dictionary are in the reader's settings."
-          }
-        },
-        {
-          "id": "scan",
-          "component": "List",
-          "props": {
-            "title": "{each}",
-            "empty": "message",
-            "emptyText": "Once there is a books library, administrators can scan it here."
-          },
-          "source": {
-            "item": "$each",
-            "type": "libraryScan"
-          },
-          "repeat": {
-            "over": "libraries",
-            "kinds": [
-              "books"
-            ]
-          }
-        },
-        {
-          "id": "none",
-          "component": "Text",
-          "props": {
-            "role": "caption",
-            "text": "There are no books folders yet. Add one in the library settings."
-          },
-          "when": {
-            "not": {
-              "hasLibrary": "books"
-            }
-          }
-        },
-        {
-          "id": "settings",
-          "component": "Button",
-          "props": {
-            "label": "Reader settings",
-            "icon": "settings",
-            "variant": "secondary",
-            "to": "/settings/me"
           }
         }
       ]
