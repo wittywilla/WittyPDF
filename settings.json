@@ -5,7 +5,7 @@
     "zoom": {
       "type": "string",
       "title": "Zoom",
-      "description": "How a PDF fits the window when you open it. Changing this while reading changes it here too.",
+      "description": "How a PDF fits the window when you open it.",
       "default": "width",
       "x-witty-scope": "person",
       "x-witty-group": "View",
@@ -24,7 +24,7 @@
     "twoPages": {
       "type": "boolean",
       "title": "Two pages across",
-      "description": "Show two pages side by side. Changing this while reading changes it here too.",
+      "description": "Show two pages side by side.",
       "default": false,
       "x-witty-scope": "person",
       "x-witty-group": "View",
@@ -33,7 +33,7 @@
     "pageColour": {
       "type": "string",
       "title": "Page color",
-      "description": "As printed keeps the white page. Sepia is warm and soft. Dark shows light text on dark pages, and changes the colors of pictures too. Changing this while reading changes it here too.",
+      "description": "As printed keeps the white page. Sepia is warm and soft. Dark shows light text on dark pages, and changes the colors of pictures too.",
       "default": "normal",
       "x-witty-scope": "person",
       "x-witty-group": "View",
@@ -56,9 +56,9 @@
     "dictionary": {
       "type": "boolean",
       "title": "Look up words in an online dictionary",
-      "description": "On: a person who selects a word can look it up. The module sends that one word, and nothing else, to a free dictionary service (api.dictionaryapi.dev); nobody's device talks to it. Off: the reader has no Define button.",
+      "description": "On: select a word while you read to look it up. This server sends that one word, and nothing else, to a free dictionary (api.dictionaryapi.dev). Off: nothing is sent, and the reader has no Define button.",
       "default": true,
-      "x-witty-group": "Definitions",
+      "x-witty-group": "Dictionary",
       "x-witty-page": "pdf"
     }
   },

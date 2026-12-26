@@ -7,7 +7,7 @@ What changed in WittyPDF, newest first. What changed before it had a repository 
 
 ### What's new
 
-- **PDF reader is in Settings**, for administrators, and no longer in the main menu.
+- **Setting up is in one place**: libraries are added and scanned in the server's Settings, Libraries, and the extra PDF reader page is gone. With no library, PDFs says what it is for and how to start. The pages of a series, an author and a genre show their name again.
 - **Selecting, highlighting and searching mark the words themselves.** The invisible text lay smaller than the printed text, so marks landed beside it; now they cover it, on turned pages too, and a search marks only what was found.
 - **The reader follows the look**: no colors of its own flash before the app's arrive, and buttons have the look's corner.
 - Pages can be drawn on the server again, for covers and for apps: the module asks to start its own drawing program. The update asks an administrator to allow it.
